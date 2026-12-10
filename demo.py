@@ -25,7 +25,6 @@ A análise atual fica em execucoes/.atual.
 import hashlib
 import os
 import re
-import select
 import shutil
 import subprocess
 import sys
@@ -33,6 +32,9 @@ import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent
+sys.path.insert(0, str(RAIZ))
+from sistema import abrir, copiar, pasta_downloads, preparar_terminal, esperar_enter  # noqa: E402
+import sistema  # noqa: E402
 PASSO = RAIZ / "gemini" / "passo.py"
 EXECUCOES = RAIZ / "execucoes"
 ATUAL = EXECUCOES / ".atual"
@@ -67,40 +69,12 @@ VERDE, VERMELHO, AMARELO, AZUL, NEGRITO, CINZA = (_cor(c) for c in ("32", "31", 
 
 # ------------------------------------------------------------------ área de transferência e janelas
 
-def copiar(texto):
-    for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"]):
-        if shutil.which(cmd[0]):
-            try:
-                subprocess.run(cmd, input=texto, text=True, check=True, timeout=5,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return True
-            except Exception:
-                pass
-    return False
-
-
 def colar():
-    for cmd in (["wl-paste", "--no-newline"], ["xclip", "-selection", "clipboard", "-o"]):
-        if shutil.which(cmd[0]):
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if r.returncode == 0:
-                return r.stdout
-    raise Parar("Não consegui ler a área de transferência (precisa de wl-paste ou xclip).")
-
-
-def abrir(alvo):
-    if shutil.which("xdg-open"):
-        subprocess.Popen(["xdg-open", str(alvo)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def pasta_downloads():
-    if os.environ.get("DEMO_DOWNLOADS"):
-        return Path(os.environ["DEMO_DOWNLOADS"])
-    if shutil.which("xdg-user-dir"):
-        r = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True)
-        if r.returncode == 0 and r.stdout.strip() and Path(r.stdout.strip()) != Path.home():
-            return Path(r.stdout.strip())
-    return Path.home() / "Downloads"
+    texto = sistema.colar()
+    if texto is None:
+        raise Parar("Não consegui ler a área de transferência"
+                    + ("." if sistema.WINDOWS else " (precisa de wl-paste ou xclip)."))
+    return texto
 
 
 # ------------------------------------------------------------------ estado
@@ -252,8 +226,8 @@ def nova(args):
     slug = re.sub(r"[^\w\-]+", "-", nome.lower()).strip("-")[:60] or "analise"
     p = EXECUCOES / slug
     if p.exists():
-        raise Parar(f"Já existe {p}.\nApague a pasta (rm -r {p.relative_to(RAIZ)}) ou use outro --nome.")
-    r = subprocess.run([sys.executable, str(PASSO), "0", str(transcricao), "--nome", nome, "--pasta", str(p)],
+        raise Parar(f"Já existe {p}.\nApague a pasta {p.relative_to(RAIZ)} ou use outro --nome.")
+    r = subprocess.run([sys.executable, "-X", "utf8", str(PASSO), "0", str(transcricao), "--nome", nome, "--pasta", str(p)],
                        cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         print(r.stdout + r.stderr)
@@ -289,7 +263,7 @@ def checkpoint(p):
 
 
 def rodar_passo(p, args):
-    r = subprocess.run([sys.executable, str(PASSO)] + args + ["--pasta", str(p)],
+    r = subprocess.run([sys.executable, "-X", "utf8", str(PASSO)] + args + ["--pasta", str(p)],
                        cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace")
     saida = r.stdout + r.stderr
     # mostra só o resultado da conferência; as instruções de "próximo passo" quem dá é o demo.py
@@ -419,10 +393,10 @@ def ao_vivo(p):
                     abrir(p / "participantes.md")
             checkpoint_aberto = etapa
 
-        pronto, _, _ = select.select([sys.stdin], [], [], 1.0)
-        if pronto:
-            if not sys.stdin.readline():  # entrada fechada
-                return
+        tecla = esperar_enter(1.0)
+        if tecla is None:  # entrada fechada
+            return
+        if tecla:
             try:
                 processar(p, [])  # no checkpoint confere as edições; nas outras etapas usa o que está copiado
             except Parar as e:
@@ -452,6 +426,7 @@ def ao_vivo(p):
 # ------------------------------------------------------------------ entrada
 
 def main():
+    preparar_terminal()
     args = sys.argv[1:]
     try:
         if args and args[0] in ("-h", "--help", "ajuda"):

@@ -6,7 +6,7 @@ Você roda cada etapa na habilidade do Gemini e cola a resposta aqui. O passo.py
   1. salva a resposta (o texto bruto fica em respostas/ para histórico);
   2. tira os arquivos dos blocos de código (linha "ARQUIVO: nome" + bloco);
   3. roda o resolvedor (troca {{trecho}} por [T-XXX] [HH:MM:SS]) e o validador;
-  4. se der erro: grava correcao.txt (e copia para a área de transferência, se houver wl-copy/xclip)
+  4. se der erro: grava correcao.txt (e copia para a área de transferência)
      com a mensagem pronta para colar de volta na mesma conversa;
   5. se der certo: monta enviar/<etapa>/ com os arquivos para anexar na próxima habilidade.
 
@@ -42,6 +42,8 @@ RAIZ = Path(__file__).resolve().parent.parent
 PREPARAR = RAIZ / "preparar_blocos.py"
 RESOLVER = RAIZ / "resolver_evidencias.py"
 VALIDAR = RAIZ / "validar_rastreabilidade.py"
+sys.path.insert(0, str(RAIZ))
+import sistema  # noqa: E402  (área de transferência e terminal, Windows ou Linux)
 ANONIMIZAR = RAIZ / "anonimizar.py"
 PONTOS = RAIZ / "buscar_pontos_chave.py"
 LIMITE_UNICA_SEG = 2 * 3600 + 5 * 60  # até ~2h: extração da reunião inteira numa conversa
@@ -152,16 +154,7 @@ def rodar(cmd, cwd):
 def correcao(f: Fluxo, relatorio: str):
     texto = MSG_CORRECAO + relatorio.strip() + "\n"
     (f.p / "correcao.txt").write_text(texto, encoding="utf-8")
-    copiou = ""
-    for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"]):
-        if shutil.which(cmd[0]):
-            try:
-                subprocess.run(cmd, input=texto, text=True, check=True, timeout=5,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # wl-copy fica em segundo plano: não pode herdar a saída
-                copiou = " (já copiada para a área de transferência)"
-                break
-            except Exception:
-                pass
+    copiou = " (já copiada para a área de transferência)" if sistema.copiar(texto) else ""
     print(f"\n!!! Deu erro. Cole na MESMA conversa do Gemini a mensagem de {f.p / 'correcao.txt'}{copiou}.")
     print("    Depois rode este mesmo comando de novo com a nova resposta.")
 
@@ -485,10 +478,12 @@ def status(f: Fluxo, a):
         print(f"[{'x' if c.exists() else ' '}] {rot}")
     if f.partes.exists():
         print(f"    Skill 1: {len(list((f.p / 'skill1').glob('preparada-parte-*.md')))} de {f.n_partes()} partes; "
-              f"Skill 2: {len(list(f.p.glob('extracao-parte-*.md')))} de {f.n_partes()} partes")
+              + ("Skill 2: reunião inteira numa conversa" if f.modo() == "unica" else
+                 f"Skill 2: {len(list(f.p.glob('extracao-parte-*.md')))} de {f.n_partes()} partes"))
 
 
 def main():
+    sistema.preparar_terminal()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("etapa", choices=["0", "anonimizar", "1", "checkpoint", "2", "2.5", "3", "4", "status"])
     ap.add_argument("args", nargs="*")

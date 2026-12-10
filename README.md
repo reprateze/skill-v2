@@ -88,6 +88,16 @@ python demo.py nova reuniao.txt --nome "Nome da reunião"
 Ele cria a análise em `execucoes/`, para na etapa de privacidade e depois acompanha a pasta de downloads: cada resposta do
 Gemini baixada é conferida na hora. Se parar com Ctrl+C, `python demo.py` volta de onde estava.
 
+No Windows, rode no PowerShell, dentro da pasta do projeto:
+
+```powershell
+py -3 demo.py nova testes\forca-de-vendas\forca-de-vendas.docx --nome "Nome da reunião"
+py -3 demo.py          # volta para a análise atual
+```
+
+Copiar, colar e abrir arquivos usam o PowerShell, que já vem no Windows. Se a pasta Downloads
+estiver em outro lugar, o script lê o caminho configurado no Windows; para forçar uma pasta, defina a variável `DEMO_DOWNLOADS`.
+
 ### Painel no navegador
 
 No Windows, dois cliques em `Iniciar-Painel.bat`; no Linux, `./iniciar-painel.sh`.
@@ -144,7 +154,8 @@ Ficou um desvio: uma regra com duas posições opostas saiu como "Em aberto" em 
 - A anonimização troca só o que está em `participantes.md` e `sigilosos.txt`. Nome que ninguém marcou passa; confira as sugestões.
 - O painel no navegador ainda segue o fluxo antigo (sem privacidade e sem recorte); use o `demo.py`. O `gemini/COMO-USAR.md` também
   está desatualizado.
-- O painel ainda não foi testado no Windows; a conversão para Word pelo Word via PowerShell nunca rodou.
+- Nada foi testado ainda num Windows de verdade: o modo ao vivo foi adaptado (PowerShell para copiar e colar, `msvcrt` para o
+  Enter), mas só rodou no Linux. A conversão para Word pelo Word via PowerShell também nunca rodou.
 
 ## Estrutura
 
@@ -153,6 +164,7 @@ preparar_blocos.py          etapa 0
 anonimizar.py               privacidade (e devolução dos termos reais no fim)
 buscar_pontos_chave.py      recorte-chave entre as etapas 2 e 3
 demo.py                     modo ao vivo no terminal
+sistema.py                  o que muda entre Windows e Linux (área de transferência, abrir arquivo, Enter)
 resolver_evidencias.py      troca {{trecho}} por [T-XXX] [horário]
 validar_rastreabilidade.py  confere a cadeia inteira
 exportar_docx.py            Markdown -> Word
