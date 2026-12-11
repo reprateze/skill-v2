@@ -9,7 +9,7 @@ No Gemini: Habilidades, Criar, Enviar, e escolha cada pasta de `gemini/habilidad
 
 - `requisitos-1-extracao`
 - `requisitos-2-consolidacao`
-- `requisitos-3-revisao` (obrigatória)
+- `requisitos-3-revisao` (opcional)
 
 Se você tinha as seis habilidades da versão anterior (`requisitos-1-preparacao` até `requisitos-4-documento`) ou a
 `requisitos-extracao` do skill-v3, desative as que não for usar, para o Gemini não escolher uma delas por engano.
@@ -25,8 +25,8 @@ pasta dos anexos e confere cada arquivo baixado. Na mão, os passos são estes:
 | Preparação | terminal | `python gemini/passo.py 0 reuniao.txt --nome "Nome da reunião"` (se tiver roteiro, salve como `execucao-gemini/roteiro.md` antes) |
 | Privacidade | você | Preencha `participantes.md` (papel de cada pessoa) e `sigilosos.txt`; depois `python gemini/passo.py anonimizar` |
 | Etapa 1 | Gemini, conversa nova | Anexe os arquivos de `enviar/` e peça: `@requisitos-1-extracao Extraia os requisitos desta reunião: contexto, objetivo, requisitos e pendências.` Depois: `python gemini/passo.py 1 resposta.txt` |
-| Etapa 2 | Gemini, conversa nova | Anexe os arquivos de `enviar/` (agora `extracao.json` e `recorte-chave.md`) e peça: `@requisitos-2-consolidacao Consolide a extração anexada: critérios de aceite, escopo, cobertura do roteiro e falas importantes que ficaram de fora.` Depois: `python gemini/passo.py 2 resposta.txt` (já prepara a revisão) |
-| Etapa 3 (obrigatória) | Gemini, conversa nova | Anexe os arquivos de `enviar/` (agora `transcricao.md`, `requisitos.json` e `participantes.md`) e peça: `@requisitos-3-revisao Revise o levantamento anexado contra a transcrição e aponte os problemas.` Depois: `python gemini/passo.py 3 resposta.txt` (gera o documento, com o Anexo E) |
+| Etapa 2 | Gemini, conversa nova | Anexe os arquivos de `enviar/` (agora `extracao.json` e `recorte-chave.md`) e peça: `@requisitos-2-consolidacao Consolide a extração anexada: critérios de aceite, escopo, cobertura do roteiro e falas importantes que ficaram de fora.` Depois: `python gemini/passo.py 2 resposta.txt` (gera o documento) |
+| Etapa 3 (opcional) | Gemini, conversa nova | `python gemini/passo.py revisao`, anexe os arquivos de `enviar/` e peça: `@requisitos-3-revisao Revise o levantamento anexado contra a transcrição e aponte os problemas.` Depois: `python gemini/passo.py 3 resposta.txt` |
 
 Dicas que vieram dos testes:
 
@@ -48,8 +48,3 @@ junta sozinho. Se ainda assim ele escrever `CONTINUA`, diga "continue" e passe t
 `python gemini/passo.py 1 r1.txt r2.txt`.
 
 `python gemini/passo.py status` mostra em que passo você está.
-
-Quando o Gemini **não entrega os dados** (pergunta qual etapa você quer, avisa que falta um arquivo, recusa um pedido
-fora do escopo ou pede a anonimização), o script mostra o que ele disse e **não** gera correção: leia e responda na mesma
-conversa. Quando ele entrega, mas assumiu algo (linha `Aviso:` na resposta), o aviso aparece na tela e fica em
-`avisos-etapa-N.txt`. Os casos de teste dessas situações estão em `testes/habilidades/CASOS-DE-TESTE.md`.

@@ -6,6 +6,7 @@ demo.py — o fluxo inteiro com o Gemini web, sem digitar comando a cada etapa.
     python demo.py exemplo                            começa com a reunião de exemplo (participantes e sigilosos prontos)
     python demo.py                                    volta a acompanhar a análise atual (depois de um Ctrl+C)
     python demo.py onde                               mostra onde parou e copia de novo o pedido
+    python demo.py revisao                            depois do documento: revisão independente (opcional), conversa nova
     python demo.py gravada                            plano B: usa a resposta gravada da etapa atual (só na reunião de exemplo)
     python demo.py ARQUIVO...                         processa arquivos de resposta e sai (sem acompanhar)
 
@@ -13,7 +14,7 @@ O fluxo tem uma habilidade por etapa no Gemini, cada uma numa conversa NOVA:
   1. Privacidade (no computador): você preenche o papel de cada pessoa e os termos sigilosos; o script anonimiza.
   2. Etapa 1, extração: lê a reunião inteira e devolve contexto, objetivo, requisitos e pendências.
   3. Etapa 2, consolidação: lê a extração e um recorte da reunião e devolve critérios, escopo e cobertura.
-  4. Etapa 3, revisão independente (obrigatória): lê a reunião e o resultado e só aponta problemas (Anexo E).
+  4. Etapa 3, revisão independente (opcional): lê a reunião e o resultado e só aponta problemas (Anexo E).
 Em cada etapa: conversa NOVA, cole o pedido, arraste os anexos e baixe o arquivo que o Gemini gerar.
 O demo.py fica de olho na pasta de downloads: cada arquivo baixado é conferido na hora (resolvedor + validador).
   - Reprovou: a correção fica copiada; cole na MESMA conversa e baixe o arquivo novo.
@@ -89,14 +90,20 @@ def etapa_atual(p):
     """Deduz a etapa pelos arquivos (o passo.py só deixa na pasta o que passou na conferência)."""
     if not (p / "privado" / "mapa.json").exists():
         return "privacidade"
-    for n in (1, 2, 3):
+    for n in (1, 2):
         if not (p / f"etapa-{n}.json").exists():
             return n
+    if (p / ".revisao").exists() and not (p / "etapa-3.json").exists():
+        return 3
     return "fim"
 
 
+def com_revisao(p):
+    return (p / ".revisao").exists() or (p / "etapa-3.json").exists()
+
+
 def progresso(p, etapa):
-    seq = ["privacidade", 1, 2, 3, "fim"]
+    seq = ["privacidade", 1, 2] + ([3] if com_revisao(p) else []) + ["fim"]
     atual = seq.index(etapa)
     itens = []
     for i, e in enumerate(seq):
@@ -126,6 +133,8 @@ def instruir(p, abrir_pasta=True):
         reais = p / "levantamento-requisitos-nomes-reais.md"
         if reais.exists():
             print(f"   Com os nomes reais (só para uso interno): {reais}")
+        if not (p / "etapa-3.json").exists():
+            print(CINZA("   Opcional: revisão independente numa conversa nova (Anexo E): python demo.py revisao"))
         return
     if etapa == "privacidade":
         print(NEGRITO("PRIVACIDADE: você preenche, no computador. Nada foi enviado ao Gemini ainda."))
@@ -202,7 +211,7 @@ def rodar_passo(p, args):
     saida = r.stdout + r.stderr
     # mostra só o resultado da conferência; as instruções de "próximo passo" quem dá é o demo.py
     for linha in saida.splitlines():
-        if linha.startswith((">>> PRÓXIMO", ">>> PRONTO", "!!!", ">>> PRIVACIDADE", ">>> O GEMINI")):
+        if linha.startswith((">>> PRÓXIMO", ">>> PRONTO", "!!!", ">>> PRIVACIDADE")):
             break
         if "passo.py" in linha or not linha.strip():
             continue
@@ -280,14 +289,6 @@ def processar(p, arquivos):
         print("\n   A mensagem de correção JÁ ESTÁ COPIADA: Ctrl+V na MESMA conversa do Gemini.")
         print("   " + ("Depois baixe o arquivo corrigido." if AO_VIVO else "Depois pegue a resposta nova e rode python demo.py."))
         return
-    if ">>> O GEMINI NÃO ENTREGOU" in saida:
-        print(AMARELO(NEGRITO("[!!] O Gemini não entregou os dados desta etapa. Ele respondeu:")))
-        for l in saida.splitlines():
-            if l.startswith("    | "):
-                print(AMARELO(l))
-        print("\n   Leia e decida: se faltou arquivo, anexe na MESMA conversa; se ele perguntou, responda;")
-        print("   se recusou um pedido fora do escopo, use o pedido padrão da etapa. Nada foi copiado.")
-        return
     if cod != 0:
         raise Parar("O passo.py falhou (veja a mensagem acima).")
     print(VERDE("[ok] Passou na conferência."))
@@ -299,17 +300,26 @@ def gravada(p):
     if not (p / ".exemplo").exists():
         raise Parar("As respostas gravadas são só da reunião de exemplo (python demo.py exemplo).")
     etapa = etapa_atual(p)
-    if etapa not in (1, 2, 3):
-        raise Parar("Não há resposta gravada para esta etapa." if etapa != "fim" else "A análise já terminou.")
-    print(AMARELO(f"[gravada] Usando a resposta gravada da etapa {etapa} (demo/gravadas/etapa-{etapa}.md)."))
     if etapa == 3:
-        print(AMARELO("[gravada] A revisão gravada foi escrita à mão para o plano B (não é resposta do Gemini)."))
-    processar(p, [DEMO / "gravadas" / f"etapa-{etapa}.md"])
+        raise Parar("Não há resposta gravada da revisão (ela é opcional). Rode-a no Gemini ou mostre o documento sem ela.")
+    if etapa not in (1, 2):
+        raise Parar("Não há resposta gravada para esta etapa." if etapa != "fim" else "A análise já terminou.")
+    print(AMARELO(f"[gravada] Usando a resposta gravada da etapa {etapa} (demo/gravadas/etapa-{etapa}.txt)."))
+    processar(p, [DEMO / "gravadas" / f"etapa-{etapa}.txt"])
 
 
 def revisao(p):
-    """Compatibilidade: a revisão agora é obrigatória e vem sozinha depois da etapa 2."""
-    print(CINZA("(A revisão é obrigatória e já faz parte do fluxo: é a etapa 3, logo depois da etapa 2.)"))
+    etapa = etapa_atual(p)
+    if etapa == 3:  # a revisão já foi pedida antes (ex.: depois de um Ctrl+C): só volta a acompanhar
+        return p
+    if (p / "etapa-3.json").exists():
+        raise Parar("A revisão independente já foi feita: o documento já tem o Anexo E.\n"
+                    f"Para refazer, apague {p / 'etapa-3.json'} e rode python demo.py revisao de novo.")
+    if etapa != "fim":
+        raise Parar("A revisão é feita sobre o documento pronto: termine as etapas 1 e 2 antes.")
+    cod, _ = rodar_passo(p, ["revisao"])
+    if cod != 0:
+        raise Parar("Não consegui preparar a revisão (veja acima).")
     return p
 
 

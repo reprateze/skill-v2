@@ -1,4 +1,7 @@
+ARQUIVO: etapa-1.json
+```json
 {
+  "etapa": 1,
   "demanda": "Painel de Ruptura de Estoque",
   "demanda_de_dados": true,
   "contexto": [
@@ -7,14 +10,10 @@
       "descricao": "A <EMPRESA_CLIENTE> opera 120 lojas divididas em duas regionais (Norte e Sul). Atualmente, o indicador de ruptura de estoque é apurado semanalmente, toda segunda-feira, em uma planilha pesada montada pela área de Supply Chain por meio do cruzamento do relatório de estoque do ERP Nexus com o cadastro de produtos e as vendas, processo que consome quase um dia inteiro e registra taxa atual em torno de 4,5%, considerada alta para o setor.",
       "evidencias": [
         {
-          "id": "T-013",
-          "horario": "00:00:00",
-          "citacao": "A gente tem cento e vinte lojas, divididas em duas regionais, a Norte e a Sul. Hoje a ruptura é medida numa planilha que o Supply Chain, responsável pela planilha de ruptura monta toda segunda-feira, e ela tá em torno de quatro e meio por cento, o que é alto pro setor"
+          "trecho": "A gente tem cento e vinte lojas, divididas em duas regionais, a Norte e a Sul. Hoje a ruptura é medida numa planilha que o Supply Chain, responsável pela planilha de ruptura monta toda segunda-feira, e ela tá em torno de quatro e meio por cento, o que é alto pro setor."
         },
         {
-          "id": "T-014",
-          "horario": "00:00:00",
-          "citacao": "Eu tiro o relatório de estoque do Nexus, que é o nosso ERP, cruzo com o cadastro de produtos e com as vendas. Levo quase um dia inteiro"
+          "trecho": "Eu tiro o relatório de estoque do Nexus, que é o nosso ERP, cruzo com o cadastro de produtos e com as vendas. Levo quase um dia inteiro."
         }
       ]
     },
@@ -23,19 +22,13 @@
       "descricao": "Substituir a apuração manual em planilha pelo cálculo diário do indicador de ruptura no Data Lake e sua visualização em painel no Interact, segmentado por loja, região, categoria e curva ABC, incluindo a listagem dos produtos em ruptura para cobrança de reposição. Na primeira fase entra apenas o indicador de ruptura nas lojas; o cálculo de venda perdida (média de venda dos últimos 28 dias vezes os dias em ruptura) foi postergado para a segunda fase, e ruptura no CD, ruptura no e-commerce e previsão de demanda estão fora do escopo do projeto.",
       "evidencias": [
         {
-          "id": "T-016",
-          "horario": "00:00:00",
-          "citacao": "Tirar isso da planilha. Calcular no Data Lake, todo dia, e mostrar no Interact, por loja, por região, por categoria e por curva ABC. E eu quero ver a lista dos produtos em ruptura, pra cobrar a reposição"
+          "trecho": "Tirar isso da planilha. Calcular no Data Lake, todo dia, e mostrar no Interact, por loja, por região, por categoria e por curva ABC. E eu quero ver a lista dos produtos em ruptura, pra cobrar a reposição."
         },
         {
-          "id": "T-100",
-          "horario": "00:28:36",
-          "citacao": "Não, deixa pra segunda fase. Primeiro o indicador certo"
+          "trecho": "Não, deixa pra segunda fase. Primeiro o indicador certo."
         },
         {
-          "id": "T-102",
-          "horario": "00:28:36",
-          "citacao": "Não entra. O CD tem indicador próprio, e o e-commerce é outro time. Previsão de demanda também não é desse projeto"
+          "trecho": "Não entra. O CD tem indicador próprio, e o e-commerce é outro time. Previsão de demanda também não é desse projeto."
         }
       ]
     },
@@ -44,9 +37,7 @@
       "descricao": "A meta geral definida para a ruptura de estoque é ficar abaixo de 3%, e a meta específica para os itens classificados na curva A (calculada por loja) é ficar abaixo de 2%.",
       "evidencias": [
         {
-          "id": "T-046",
-          "horario": "00:10:03",
-          "citacao": "Meta geral é abaixo de 3%. Pra curva A, abaixo de 2%"
+          "trecho": "Meta geral é abaixo de 3%. Pra curva A, abaixo de 2%."
         },
         {
           "id": "T-114",
@@ -59,19 +50,13 @@
       "descricao": "A gestão de Supply Chain deseja o painel entregue até o fim de fevereiro de 2027, antes da convenção de gerentes em março, com visualização de 12 meses de histórico. Sem a carga histórica anterior a março de 2026 o prazo é viável; com os 12 meses, a entrega depende da disponibilidade e extração de histórico do ERP Nexus.",
       "evidencias": [
         {
-          "id": "T-059",
-          "horario": "00:15:54",
-          "citacao": "Mas eu quero ver 12 meses no painel"
+          "trecho": "Mas eu quero ver 12 meses no painel."
         },
         {
-          "id": "T-108",
-          "horario": "00:33:43",
-          "citacao": "E prazo: eu queria o painel até o fim de fevereiro de 2027. Em março tem a convenção de gerentes"
+          "trecho": "E prazo: eu queria o painel até o fim de fevereiro de 2027. Em março tem a convenção de gerentes."
         },
         {
-          "id": "T-109",
-          "horario": "00:33:43",
-          "citacao": "Sem a carga histórica dá. Com os 12 meses, depende do Nexus"
+          "trecho": "Sem a carga histórica dá. Com os 12 meses, depende do Nexus."
         }
       ]
     }
@@ -94,14 +79,10 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-020",
-          "horario": "00:00:00",
-          "citacao": "Ruptura é quando o produto tá no mix da loja e o estoque disponível tá zerado. Zero ou negativo, que às vezes o sistema deixa negativo por erro de baixa"
+          "trecho": "Ruptura é quando o produto tá no mix da loja e o estoque disponível tá zerado. Zero ou negativo, que às vezes o sistema deixa negativo por erro de baixa."
         },
         {
-          "id": "T-022",
-          "horario": "00:05:00",
-          "citacao": "É o físico menos o que tá reservado pro e-commerce, a retirada na loja. Se tem duas unidades e as duas tão reservadas pra retirada, pro cliente do balcão é ruptura"
+          "trecho": "É o físico menos o que tá reservado pro e-commerce, a retirada na loja. Se tem duas unidades e as duas tão reservadas pra retirada, pro cliente do balcão é ruptura."
         },
         {
           "id": "T-056",
@@ -130,14 +111,10 @@
       "status": "Divergente",
       "evidencias": [
         {
-          "id": "T-024",
-          "horario": "00:05:00",
-          "citacao": "SKU ativo no cadastro e que teve pelo menos uma venda naquela loja nos últimos 90 dias"
+          "trecho": "SKU ativo no cadastro e que teve pelo menos uma venda naquela loja nos últimos 90 dias."
         },
         {
-          "id": "T-077",
-          "horario": "00:22:24",
-          "citacao": "Na verdade é 60 dias, não 90. Noventa era a regra antiga, mudou no ano passado"
+          "trecho": "Na verdade é 60 dias, não 90. Noventa era a regra antiga, mudou no ano passado."
         },
         {
           "id": "T-078",
@@ -148,9 +125,7 @@
           "horario": "00:22:24"
         },
         {
-          "id": "T-112",
-          "horario": "00:33:43",
-          "citacao": "Mix é SKU ativo com venda nos últimos 90 dias na loja"
+          "trecho": "Mix é SKU ativo com venda nos últimos 90 dias na loja."
         }
       ]
     },
@@ -167,9 +142,7 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-026",
-          "horario": "00:05:00",
-          "citacao": "A unidade é o par SKU e loja. A taxa é o número de pares em ruptura dividido pelo número de pares no mix, vezes cem"
+          "trecho": "A unidade é o par SKU e loja. A taxa é o número de pares em ruptura dividido pelo número de pares no mix, vezes cem."
         },
         {
           "id": "T-110",
@@ -190,9 +163,7 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-028",
-          "horario": "00:05:00",
-          "citacao": "A foto do estoque é tirada às 8 da manhã, depois que o inventário noturno termina"
+          "trecho": "A foto do estoque é tirada às 8 da manhã, depois que o inventário noturno termina."
         },
         {
           "id": "T-064",
@@ -203,9 +174,7 @@
           "horario": "00:33:43"
         },
         {
-          "id": "T-111",
-          "horario": "00:33:43",
-          "citacao": "Às 8, Analista de Requisitos, não às 6. O inventário noturno só termina às 7"
+          "trecho": "Às 8, Analista de Requisitos, não às 6. O inventário noturno só termina às 7."
         },
         {
           "id": "T-112",
@@ -226,9 +195,7 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-030",
-          "horario": "00:05:00",
-          "citacao": "Produto fora de linha, que tá com status descontinuado no cadastro, sai"
+          "trecho": "Produto fora de linha, que tá com status descontinuado no cadastro, sai."
         },
         {
           "id": "T-112",
@@ -249,14 +216,10 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-030",
-          "horario": "00:05:00",
-          "citacao": "E sazonal fora de época sai também, tipo protetor solar no inverno, repelente fora do verão"
+          "trecho": "E sazonal fora de época sai também, tipo protetor solar no inverno, repelente fora do verão."
         },
         {
-          "id": "T-032",
-          "horario": "00:05:00",
-          "citacao": "Não tem isso no cadastro. Eu tenho uma lista na minha planilha, com o produto e os meses de venda. Posso mandar"
+          "trecho": "Não tem isso no cadastro. Eu tenho uma lista na minha planilha, com o produto e os meses de venda. Posso mandar."
         },
         {
           "id": "T-033",
@@ -285,9 +248,7 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-034",
-          "horario": "00:05:00",
-          "citacao": "Produto em promoção não sai do cálculo. Ruptura em promoção é a pior que tem, o cliente vem pelo encarte e não acha"
+          "trecho": "Produto em promoção não sai do cálculo. Ruptura em promoção é a pior que tem, o cliente vem pelo encarte e não acha."
         },
         {
           "id": "T-112",
@@ -308,14 +269,10 @@
       "status": "Em aberto",
       "evidencias": [
         {
-          "id": "T-036",
-          "horario": "00:05:00",
-          "citacao": "Controlado fica fora. A reposição dele depende de receita, de livro de registro, não é falha de abastecimento"
+          "trecho": "Controlado fica fora. A reposição dele depende de receita, de livro de registro, não é falha de abastecimento."
         },
         {
-          "id": "T-037",
-          "horario": "00:05:00",
-          "citacao": "Controlado zerado é ruptura sim, o cliente sai sem o remédio. Pra mim tem que entrar"
+          "trecho": "Controlado zerado é ruptura sim, o cliente sai sem o remédio. Pra mim tem que entrar."
         },
         {
           "id": "T-038",
@@ -348,19 +305,13 @@
           "horario": "00:05:00"
         },
         {
-          "id": "T-041",
-          "horario": "00:05:00",
-          "citacao": "Pra regional Norte, só conta ruptura se o SKU ficar zerado dois dias seguidos. Eu acho que foi aprovado, mas preciso confirmar com o diretor de operações"
+          "trecho": "Pra regional Norte, só conta ruptura se o SKU ficar zerado dois dias seguidos. Eu acho que foi aprovado, mas preciso confirmar com o diretor de operações."
         },
         {
-          "id": "T-042",
-          "horario": "00:10:03",
-          "citacao": "No Sul a entrega é diária, então conta normal, todo dia"
+          "trecho": "No Sul a entrega é diária, então conta normal, todo dia."
         },
         {
-          "id": "T-103",
-          "horario": "00:28:36",
-          "citacao": "no Sul tem duas lojas que também recebem só uma vez por semana, Pelotas e Rio Grande. Elas deviam ter a mesma regra dos dois dias"
+          "trecho": "no Sul tem duas lojas que também recebem só uma vez por semana, Pelotas e Rio Grande. Elas deviam ter a mesma regra dos dois dias?"
         },
         {
           "id": "T-104",
@@ -393,9 +344,7 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-048",
-          "horario": "00:10:03",
-          "citacao": "Pelo faturamento da loja nos últimos três meses. A é o que soma 80% do faturamento, B os próximos 15% e C o resto. Eu recalculo todo mês"
+          "trecho": "Pelo faturamento da loja nos últimos três meses. A é o que soma 80% do faturamento, B os próximos 15% e C o resto. Eu recalculo todo mês."
         },
         {
           "id": "T-049",
@@ -414,9 +363,7 @@
           "horario": "00:22:24"
         },
         {
-          "id": "T-073",
-          "horario": "00:22:24",
-          "citacao": "Faturamento dos últimos três meses, por loja, 80, 15 e 5. Eu mando a planilha pra conferir"
+          "trecho": "Faturamento dos últimos três meses, por loja, 80, 15 e 5. Eu mando a planilha pra conferir."
         },
         {
           "id": "T-114",
@@ -441,9 +388,7 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-075",
-          "horario": "00:22:24",
-          "citacao": "Tem bastante produto sem categoria. Eu sugiro jogar numa categoria Sem categoria, em vez de tirar"
+          "trecho": "Tem bastante produto sem categoria. Eu sugiro jogar numa categoria Sem categoria, em vez de tirar."
         },
         {
           "id": "T-076",
@@ -464,14 +409,10 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-016",
-          "horario": "00:00:00",
-          "citacao": "Calcular no Data Lake, todo dia, e mostrar no Interact, por loja, por região, por categoria e por curva ABC. E eu quero ver a lista dos produtos em ruptura, pra cobrar a reposição"
+          "trecho": "Calcular no Data Lake, todo dia, e mostrar no Interact, por loja, por região, por categoria e por curva ABC. E eu quero ver a lista dos produtos em ruptura, pra cobrar a reposição."
         },
         {
-          "id": "T-086",
-          "horario": "00:28:36",
-          "citacao": "Loja, regional, categoria, curva ABC e fornecedor"
+          "trecho": "Loja, regional, categoria, curva ABC e fornecedor."
         },
         {
           "id": "T-114",
@@ -492,14 +433,10 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-088",
-          "horario": "00:28:36",
-          "citacao": "Gerente de loja vê só a loja dele. Gerente regional vê a regional. Supply e diretoria veem tudo"
+          "trecho": "Gerente de loja vê só a loja dele. Gerente regional vê a regional. Supply e diretoria veem tudo."
         },
         {
-          "id": "T-089",
-          "horario": "00:28:36",
-          "citacao": "Isso eu faço com segurança por linha. Preciso da lista de qual usuário é gerente de qual loja"
+          "trecho": "Isso eu faço com segurança por linha. Preciso da lista de qual usuário é gerente de qual loja."
         },
         {
           "id": "T-090",
@@ -528,14 +465,10 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-091",
-          "horario": "00:28:36",
-          "citacao": "e seria bom o gerente da loja receber um e-mail quando um produto curva A zerar"
+          "trecho": "Ah, e seria bom o gerente da loja receber um e-mail quando um produto curva A zerar."
         },
         {
-          "id": "T-092",
-          "horario": "00:28:36",
-          "citacao": "Isso, isso é importante"
+          "trecho": "Isso, isso é importante."
         }
       ]
     },
@@ -552,14 +485,10 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-054",
-          "horario": "00:15:54",
-          "citacao": "Então, no lake a gente tem na bronze a tabela de estoque do nexo, a de cadastro de produto e a de vendas por loja. A de estoque é a posição diária, por loja e SKU"
+          "trecho": "Então, no lake a gente tem na bronze a tabela de estoque do nexo [CONFIRMADO: Nexus], a de cadastro de produto e a de vendas por loja. A de estoque é a posição diária, por loja e SKU."
         },
         {
-          "id": "T-056",
-          "horario": "00:15:54",
-          "citacao": "Isso eu não sei. O físico vem com certeza. O reservado talvez esteja em outra tabela, de pedidos do e-commerce. Eu teria que olhar"
+          "trecho": "Isso eu não sei. O físico vem com certeza. O reservado talvez esteja em outra tabela, de pedidos do e-commerce. Eu teria que olhar."
         },
         {
           "id": "T-116",
@@ -580,9 +509,7 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-070",
-          "horario": "00:22:24",
-          "citacao": "Uma tabela detalhada, uma linha por SKU, loja e dia, com a flag de mix, a flag de ruptura e o motivo de exclusão, e uma visão agregada por dia, loja, região, categoria e curva"
+          "trecho": "Uma tabela detalhada, uma linha por SKU, loja e dia, com a flag de mix, a flag de ruptura e o motivo de exclusão, e uma visão agregada por dia, loja, região, categoria e curva."
         }
       ]
     },
@@ -599,18 +526,14 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-058",
-          "horario": "00:15:54",
-          "citacao": "A ingestão de estoque começou em março de 2026. Antes disso não tem"
+          "trecho": "A ingestão de estoque começou em março de 2026. Antes disso não tem."
         },
         {
           "id": "T-059",
           "horario": "00:15:54"
         },
         {
-          "id": "T-060",
-          "horario": "00:15:54",
-          "citacao": "precisa de uma carga histórica do Nexus, que é um item separado, com prazo próprio. Não sei se o Nexus guarda a posição diária antiga, talvez só a mensal"
+          "trecho": "Aí precisa de uma carga histórica do Nexus, que é um item separado, com prazo próprio. Não sei se o Nexus guarda a posição diária antiga, talvez só a mensal."
         },
         {
           "id": "T-108",
@@ -639,9 +562,7 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-062",
-          "horario": "00:15:54",
-          "citacao": "A bronze de estoque fica [inaudível] dias, depois vai pro armazenamento frio. Na silver e na gold são três anos"
+          "trecho": "A bronze de estoque fica [inaudível] dias, depois vai pro armazenamento frio. Na silver e na gold são três anos."
         }
       ]
     },
@@ -658,18 +579,14 @@
       "status": "Definida",
       "evidencias": [
         {
-          "id": "T-064",
-          "horario": "00:15:54",
-          "citacao": "O Nexus fecha o inventário noturno às 7, a gente puxa às 7 e meia e a gold fica pronta até as 9"
+          "trecho": "O Nexus fecha o inventário noturno às 7, a gente puxa às 7 e meia e a gold fica pronta até as 9."
         },
         {
           "id": "T-083",
           "horario": "00:28:36"
         },
         {
-          "id": "T-084",
-          "horario": "00:28:36",
-          "citacao": "O Interact lê da gold pelo conector. Eu agendo a atualização às 9 e meia, depois da gold"
+          "trecho": "O Interact lê da gold pelo conector. Eu agendo a atualização às 9 e meia, depois da gold."
         }
       ]
     },
@@ -686,14 +603,10 @@
       "status": "Provisória",
       "evidencias": [
         {
-          "id": "T-093",
-          "horario": "00:28:36",
-          "citacao": "São 120 lojas vezes uns 8 mil SKUs por dia"
+          "trecho": "São 120 lojas vezes uns 8 mil SKUs por dia."
         },
         {
-          "id": "T-094",
-          "horario": "00:28:36",
-          "citacao": "Dá quase um milhão de linhas por dia na detalhada. O conector do Interact tem um limite de linhas por consulta, acho que é de"
+          "trecho": "Dá quase um milhão de linhas por dia na detalhada. O conector do Interact tem um limite de linhas por consulta, acho que é de"
         },
         {
           "id": "T-097",
@@ -719,18 +632,14 @@
           "horario": "00:05:00"
         },
         {
-          "id": "T-077",
-          "horario": "00:22:24",
-          "citacao": "Na verdade é 60 dias, não 90. Noventa era a regra antiga, mudou no ano passado"
+          "trecho": "Na verdade é 60 dias, não 90. Noventa era a regra antiga, mudou no ano passado."
         },
         {
           "id": "T-079",
           "horario": "00:22:24"
         },
         {
-          "id": "T-112",
-          "horario": "00:33:43",
-          "citacao": "Mix é SKU ativo com venda nos últimos 90 dias na loja"
+          "trecho": "Mix é SKU ativo com venda nos últimos 90 dias na loja."
         }
       ]
     },
@@ -742,23 +651,17 @@
       "impacto": "Altera o universo de SKUs elegíveis no mix e a contagem de ruptura; impede finalizar a regra de negócio de medicamentos controlados na camada Gold.",
       "evidencias": [
         {
-          "id": "T-036",
-          "horario": "00:05:00",
-          "citacao": "Controlado fica fora. A reposição dele depende de receita, de livro de registro, não é falha de abastecimento"
+          "trecho": "Controlado fica fora. A reposição dele depende de receita, de livro de registro, não é falha de abastecimento."
         },
         {
-          "id": "T-037",
-          "horario": "00:05:00",
-          "citacao": "Controlado zerado é ruptura sim, o cliente sai sem o remédio. Pra mim tem que entrar"
+          "trecho": "Controlado zerado é ruptura sim, o cliente sai sem o remédio. Pra mim tem que entrar."
         },
         {
           "id": "T-038",
           "horario": "00:05:00"
         },
         {
-          "id": "T-112",
-          "horario": "00:33:43",
-          "citacao": "Controlado em aberto"
+          "trecho": "Controlado em aberto."
         }
       ]
     },
@@ -770,9 +673,7 @@
       "impacto": "Define a granularidade de configuração (por loja versus por regional) e as exceções temporais no cálculo diário de ruptura da camada Gold.",
       "evidencias": [
         {
-          "id": "T-041",
-          "horario": "00:05:00",
-          "citacao": "Eu acho que foi aprovado, mas preciso confirmar com o diretor de operações"
+          "trecho": "Eu acho que foi aprovado, mas preciso confirmar com o diretor de operações."
         },
         {
           "id": "T-104",
@@ -792,9 +693,7 @@
       "impacto": "Bloqueia a implementação da regra de exclusão de produtos sazonais fora de época na camada Gold.",
       "evidencias": [
         {
-          "id": "T-032",
-          "horario": "00:05:00",
-          "citacao": "Não tem isso no cadastro. Eu tenho uma lista na minha planilha, com o produto e os meses de venda. Posso mandar"
+          "trecho": "Não tem isso no cadastro. Eu tenho uma lista na minha planilha, com o produto e os meses de venda. Posso mandar."
         },
         {
           "id": "T-116",
@@ -810,9 +709,7 @@
       "impacto": "Sem um fluxo de manutenção definido, a lista de produtos sazonais pode ficar desatualizada ao longo dos ciclos anuais.",
       "evidencias": [
         {
-          "id": "T-033",
-          "horario": "00:05:00",
-          "citacao": "Então a lista de sazonais vem de você, e depois a gente vê como manter"
+          "trecho": "Então a lista de sazonais vem de você, e depois a gente vê como manter."
         }
       ]
     },
@@ -824,9 +721,7 @@
       "impacto": "Impede homologar a lógica de cálculo mensal da Curva ABC no Data Lake contra o critério atual de Supply Chain.",
       "evidencias": [
         {
-          "id": "T-073",
-          "horario": "00:22:24",
-          "citacao": "Faturamento dos últimos três meses, por loja, 80, 15 e 5. Eu mando a planilha pra conferir"
+          "trecho": "Faturamento dos últimos três meses, por loja, 80, 15 e 5. Eu mando a planilha pra conferir."
         },
         {
           "id": "T-116",
@@ -842,14 +737,10 @@
       "impacto": "Bloqueia a implementação e os testes do controle de acesso por perfil (RLS) no painel do Interact.",
       "evidencias": [
         {
-          "id": "T-089",
-          "horario": "00:28:36",
-          "citacao": "Preciso da lista de qual usuário é gerente de qual loja"
+          "trecho": "Preciso da lista de qual usuário é gerente de qual loja."
         },
         {
-          "id": "T-090",
-          "horario": "00:28:36",
-          "citacao": "Eu te mando essa lista"
+          "trecho": "Eu te mando essa lista."
         },
         {
           "id": "T-116",
@@ -865,9 +756,7 @@
       "impacto": "Bloqueia a implementação da fórmula de estoque disponível (estoque físico menos estoque reservado para e-commerce).",
       "evidencias": [
         {
-          "id": "T-056",
-          "horario": "00:15:54",
-          "citacao": "Isso eu não sei. O físico vem com certeza. O reservado talvez esteja em outra tabela, de pedidos do e-commerce. Eu teria que olhar"
+          "trecho": "Isso eu não sei. O físico vem com certeza. O reservado talvez esteja em outra tabela, de pedidos do e-commerce. Eu teria que olhar."
         },
         {
           "id": "T-116",
@@ -883,9 +772,7 @@
       "impacto": "Condiciona a exibição da série histórica de 12 meses no painel e o atendimento do prazo desejado de fim de fevereiro de 2027.",
       "evidencias": [
         {
-          "id": "T-060",
-          "horario": "00:15:54",
-          "citacao": "precisa de uma carga histórica do Nexus, que é um item separado, com prazo próprio"
+          "trecho": "Aí precisa de uma carga histórica do Nexus, que é um item separado, com prazo próprio."
         },
         {
           "id": "T-109",
@@ -905,9 +792,7 @@
       "impacto": "Caso confirmado, os meses anteriores a março de 2026 não terão granularidade diária compatível com o cálculo padrão de ruptura.",
       "evidencias": [
         {
-          "id": "T-060",
-          "horario": "00:15:54",
-          "citacao": "Não sei se o Nexus guarda a posição diária antiga, talvez só a mensal"
+          "trecho": "Não sei se o Nexus guarda a posição diária antiga, talvez só a mensal."
         }
       ]
     },
@@ -919,9 +804,7 @@
       "impacto": "Impede conhecer o limite técnico exato de linhas por consulta do conector frente à volumetria estimada de quase 1 milhão de linhas por dia na tabela detalhada.",
       "evidencias": [
         {
-          "id": "T-094",
-          "horario": "00:28:36",
-          "citacao": "O conector do Interact tem um limite de linhas por consulta, acho que é de"
+          "trecho": "O conector do Interact tem um limite de linhas por consulta, acho que é de"
         }
       ]
     },
@@ -933,9 +816,7 @@
       "impacto": "Pode exigir restrições de filtro obrigatório na visão detalhada ou consumo prioritário da visão agregada no Interact.",
       "evidencias": [
         {
-          "id": "T-097",
-          "horario": "00:28:36",
-          "citacao": "depois eu confirmo com ele esse limite"
+          "trecho": "Tá, depois eu confirmo com ele esse limite."
         },
         {
           "id": "T-116",
@@ -951,9 +832,7 @@
       "impacto": "Impede documentar o prazo exato em dias de retenção quente na camada Bronze de estoque.",
       "evidencias": [
         {
-          "id": "T-062",
-          "horario": "00:15:54",
-          "citacao": "A bronze de estoque fica [inaudível] dias, depois vai pro armazenamento frio"
+          "trecho": "A bronze de estoque fica [inaudível] dias, depois vai pro armazenamento frio."
         }
       ]
     },
@@ -965,14 +844,10 @@
       "impacto": "Regra de negócio validada, mas sem especificação técnica suficiente para desenvolvimento e testes automatizados do alerta.",
       "evidencias": [
         {
-          "id": "T-091",
-          "horario": "00:28:36",
-          "citacao": "e seria bom o gerente da loja receber um e-mail quando um produto curva A zerar"
+          "trecho": "Ah, e seria bom o gerente da loja receber um e-mail quando um produto curva A zerar."
         },
         {
-          "id": "T-092",
-          "horario": "00:28:36",
-          "citacao": "Isso, isso é importante"
+          "trecho": "Isso, isso é importante."
         }
       ]
     },
@@ -984,11 +859,10 @@
       "impacto": "Sem impacto técnico após confirmação; garante rastreabilidade entre a transcrição e os documentos consolidados.",
       "evidencias": [
         {
-          "id": "T-054",
-          "horario": "00:15:54",
-          "citacao": "Então, no lake a gente tem na bronze a tabela de estoque do nexo, a de cadastro de produto e a de vendas por loja"
+          "trecho": "Então, no lake a gente tem na bronze a tabela de estoque do nexo [CONFIRMADO: Nexus], a de cadastro de produto e a de vendas por loja."
         }
       ]
     }
   ]
 }
+```
