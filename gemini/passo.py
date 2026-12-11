@@ -400,6 +400,16 @@ def etapa(f: Fluxo, n, a):
         correcao(f, n, "# Parte legível diferente do JSON\nA parte legível tem de dizer exatamente o mesmo que os dados. "
                        "Corrija a que estiver errada:\n" + "\n".join(f"- {e}" for e in erros_leg))
         return
+    if n == 1:
+        alheias = [k for k in ("criterios_aceite", "escopo", "cobertura_roteiro", "apontamentos")
+                   if isinstance(d.get(k), list) and d.get(k)]
+        if alheias:
+            correcao(f, n, f"A etapa 1 só extrai: tire do JSON {', '.join(alheias)} (critérios, escopo e cobertura são "
+                           "da etapa 2; apontamentos, da etapa 3) e devolva o arquivo completo.")
+            return
+    if n == 2 and isinstance(d.get("apontamentos"), list) and d.get("apontamentos"):
+        correcao(f, n, "A etapa 2 não revisa: tire os apontamentos do JSON (a revisão é a etapa 3) e devolva o arquivo completo.")
+        return
     if n == 2 and isinstance(d.get("requisitos"), list):
         correcao(f, n, "A etapa 2 não altera a extração: devolva só criterios_aceite, escopo, cobertura_roteiro e "
                        "pendencias (as novas), sem a lista de requisitos.")
