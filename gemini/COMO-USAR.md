@@ -1,41 +1,50 @@
-# Fluxo de requisitos com habilidades do Gemini
+# Como usar com o Gemini
 
-O modelo roda no Gemini (5 habilidades, uma por etapa). Os scripts rodam no seu computador, entre uma etapa e outra, pelo `passo.py`.
-(Os Gems saem do Gemini em 17/12/2026 nas contas pessoais; no Workspace, não antes de 01/03/2027. Por isso o fluxo usa habilidades.)
+O fluxo usa três habilidades, uma por etapa, cada uma numa conversa nova. Os scripts rodam no seu computador, entre uma
+etapa e outra.
 
 ## 1. Criar as habilidades (uma vez)
-Gemini → Habilidades → Criar → Enviar. Envie **uma pasta por vez** de `gemini/habilidades/`:
 
-- `requisitos-1-preparacao/`
-- `requisitos-2-extracao/`
-- `requisitos-2-5-reconciliacao/`
-- `requisitos-3-consolidacao/`
-- `requisitos-4-documento/`
+No Gemini: Habilidades, Criar, Enviar, e escolha cada pasta de `gemini/habilidades/`:
 
-Cada pasta tem um `SKILL.md` (nome em kebab-case + descrição no cabeçalho), como o Gemini pede. O mesmo arquivo também serve como skill do Claude.
+- `requisitos-1-extracao`
+- `requisitos-2-consolidacao`
+- `requisitos-3-revisao` (opcional)
 
-- Use o modelo mais forte disponível (Pro / com raciocínio). O modelo rápido tende a resumir e "consertar" fala.
-- **Mudou uma skill?** Edite o `skill-*.txt` original na raiz, rode `python gemini/gerar_habilidades.py` e envie a pasta de novo.
+Se você tinha as seis habilidades da versão anterior (`requisitos-1-preparacao` até `requisitos-4-documento`) ou a
+`requisitos-extracao` do skill-v3, desative as que não for usar, para o Gemini não escolher uma delas por engano.
+Use o modelo mais forte disponível (Pro, com raciocínio). Mudou um `SKILL.md`? Envie a pasta de novo.
 
 ## 2. Rodar uma reunião
-Rode os comandos na pasta do projeto (`~/Documentos/Projetos-pessoais/Skills-Task`). No fish, para colar direto da área de transferência: `wl-paste | python gemini/passo.py ... -`
 
-Em cada etapa: abra uma **conversa nova**, chame a habilidade **pelo nome com @** (ex.: `@requisitos-1-preparacao Prepare a parte 01`; sem o @ o Gemini pode escolher a habilidade errada), anexe os arquivos da pasta `enviar/` indicada pelo `passo.py` e copie a resposta inteira (botão copiar).
+O jeito mais simples é o modo ao vivo (`python demo.py nova reuniao.txt --nome "..."`): ele copia cada pedido, abre a
+pasta dos anexos e confere cada arquivo baixado. Na mão, os passos são estes:
 
-| Passo | Habilidade | O que fazer |
+| Passo | Onde | O que fazer |
 |---|---|---|
-| 0 | (terminal) | `python gemini/passo.py 0 reuniao.txt --nome "Nome da reunião"` (se tiver roteiro, salve como `execucao-gemini/roteiro.md` **antes**) |
-| 1 | requisitos-1-preparacao | **Uma parte por mensagem**: anexe `enviar/etapa-1/parte-01.md`, "Prepare a parte 01" → `wl-paste \| python gemini/passo.py 1 01 -` (repita por parte; na última ele junta tudo) |
-| ✔ | (você) | Checkpoint: resolva os `[VERIFICAR]` em `transcricao-preparada.md`, preencha `participantes.md` → `python gemini/passo.py checkpoint` |
-| 2 | requisitos-2-extracao | **Conversa nova por parte**: anexe `enviar/etapa-2-parte-01/`, "Extraia a parte 01" → `wl-paste \| python gemini/passo.py 2 01 -` |
-| 2.5 | requisitos-2-5-reconciliacao | Anexe `enviar/etapa-2.5/` → `wl-paste \| python gemini/passo.py 2.5 -` |
-| 3 | requisitos-3-consolidacao | Anexe `enviar/etapa-3/` → `wl-paste \| python gemini/passo.py 3 -` |
-| 4 | requisitos-4-documento | Anexe `enviar/etapa-4/` → `wl-paste \| python gemini/passo.py 4 -` → `levantamento-requisitos.md` |
+| Preparação | terminal | `python gemini/passo.py 0 reuniao.txt --nome "Nome da reunião"` (se tiver roteiro, salve como `execucao-gemini/roteiro.md` antes) |
+| Privacidade | você | Preencha `participantes.md` (papel de cada pessoa) e `sigilosos.txt`; depois `python gemini/passo.py anonimizar` |
+| Etapa 1 | Gemini, conversa nova | Anexe os arquivos de `enviar/` e peça: `@requisitos-1-extracao Extraia os requisitos desta reunião: contexto, objetivo, requisitos e pendências.` Depois: `python gemini/passo.py 1 resposta.txt` |
+| Etapa 2 | Gemini, conversa nova | Anexe os arquivos de `enviar/` (agora `extracao.json` e `recorte-chave.md`) e peça: `@requisitos-2-consolidacao Consolide a extração anexada: critérios de aceite, escopo, cobertura do roteiro e falas importantes que ficaram de fora.` Depois: `python gemini/passo.py 2 resposta.txt` (gera o documento) |
+| Etapa 3 (opcional) | Gemini, conversa nova | `python gemini/passo.py revisao`, anexe os arquivos de `enviar/` e peça: `@requisitos-3-revisao Revise o levantamento anexado contra a transcrição e aponte os problemas.` Depois: `python gemini/passo.py 3 resposta.txt` |
+
+Dicas que vieram dos testes:
+
+- Chame a habilidade com `@` no pedido. Sem o `@`, o Gemini pode não ativá-la ou escolher outra.
+- Cole o pedido com Ctrl+V em vez de digitar.
+- Antes de uma demonstração, limpe a pasta Downloads.
 
 ## Quando der erro
-O `passo.py` grava `correcao.txt` e já copia o texto para a área de transferência. **Cole na mesma conversa**, pegue a nova resposta e rode o mesmo comando de novo. Esse ciclo é normal: é o resolvedor e o validador fazendo o papel de trava.
 
-## Resposta cortada
-Se o Gemini escrever `CONTINUA`, diga "continue", salve cada resposta num arquivo e passe todos: `python gemini/passo.py 3 r1.txt r2.txt`.
+O `passo.py` grava `correcao.txt` e já copia o texto. Cole na **mesma conversa** daquela etapa, pegue a nova resposta e
+rode o mesmo comando de novo. Esse ciclo é normal: é a conferência fazendo o papel de trava.
 
-`python gemini/passo.py status` mostra em que etapa você está.
+Refazer uma etapa invalida as seguintes: elas vão para `rascunhos/substituidos` e precisam ser feitas de novo.
+
+## Resposta longa
+
+As habilidades pedem que o Gemini divida uma resposta longa em vários blocos de código, cada um um JSON completo. O script
+junta sozinho. Se ainda assim ele escrever `CONTINUA`, diga "continue" e passe todos os pedaços:
+`python gemini/passo.py 1 r1.txt r2.txt`.
+
+`python gemini/passo.py status` mostra em que passo você está.

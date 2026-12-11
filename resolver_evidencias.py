@@ -1,30 +1,29 @@
 #!/usr/bin/env python3
 """
-resolver_evidencias.py — troca trechos literais de fala pelo ID e horário do bloco.
+resolver_evidencias.py — troca trechos literais de fala pelo ID e horário da fala.
 
-As Skills 2, 2.5 e 3 não copiam IDs à mão. Em vez disso, escrevem a evidência como
-um TRECHO LITERAL da fala, e este script encontra o bloco que contém o trecho e põe
+A IA não copia IDs à mão. Em vez disso, escrevem a evidência como
+um TRECHO LITERAL da fala, e este script encontra a fala que contém o trecho e põe
 o ID e o horário oficiais. Copiar ID é onde o modelo mais erra; copiar texto da fala
 ele faz bem — e o trecho precisa existir, então citação inventada não passa.
 
 Formatos aceitos no rascunho:
   Markdown:  {{trecho literal da fala}}          ->  [T-123] [00:21:13]
-             {{T-123|trecho}}  (desempate quando o trecho aparece em mais de um bloco;
+             {{T-123|trecho}}  (desempate quando o trecho aparece em mais de uma fala;
                                 o script confere se o trecho está mesmo em T-123)
   JSON:      "evidencias": [{"trecho": "..."}]  ->  {"id": "T-123", "horario": "00:21:13", "citacao": "..."}
              (também aceita {{trecho}} dentro de qualquer texto do JSON)
 
 Regras de busca:
-  - ignora maiúsculas/minúsculas, espaços repetidos e pontuação;
+  - ignora maiúsculas/minúsculas, espaços repetidos, pontuação e muletas ("né", "tipo", "tá");
   - ignora marcas [VERIFICAR: ...] e [CONFIRMADO: ...];
-  - o trecho precisa estar em UM único bloco (no intervalo da parte, se informado).
+  - o trecho precisa estar em UMA única fala (no intervalo da parte, se informado).
     Se aparecer em mais de um, o script pede um trecho mais longo;
-  - se não aparecer em nenhum, o script mostra o bloco mais parecido.
+  - se não aparecer em nenhum, o script mostra a fala mais parecida.
 
 Uso:
-  python resolver_evidencias.py rascunho.md --base transcricao-preparada.md --saida extracao-parte-02.md \\
-      --parte saida/partes/parte-02.md
-  python resolver_evidencias.py rascunho.json --base transcricao-preparada.md --saida consolidacao.json
+  python resolver_evidencias.py rascunho.md --base saida/transcricao.md --saida final.md
+  python resolver_evidencias.py rascunho/turno-1.json --base saida/transcricao.md --saida turno-1.json
 
 Código de saída: 0 se tudo foi resolvido (e a saída foi gravada); 1 se houve trecho não
 encontrado ou ambíguo (a saída NÃO é gravada; o relatório diz o que corrigir).
@@ -43,19 +42,23 @@ RE_BLOCO = re.compile(r"^\[(T-\d{3,4})\](?:\s*\[(\d{2}:\d{2}:\d{2})\])?\s+(.+?):
 RE_MARCA = re.compile(r"\[(?:VERIFICAR|CONFIRMADO)\s*:[^\]]*\]", re.I)
 RE_CHAVES = re.compile(r"\{\{(.+?)\}\}", re.S)
 MIN_PALAVRAS = 2
+# Muletas da fala crua: ignoradas dos DOIS lados, só para casar o trecho. A IA recebe a fala sem limpeza e tende a
+# citar "o relatório precisa sair" quando a fala é "o relatório, né, precisa sair". (O mesmo conjunto está no validador.)
+MULETAS = {"né", "tipo", "hum", "hã", "ahn", "ãh", "éh", "ah", "assim", "aí", "tá", "sabe", "entendeu", "uhum", "aham"}
+RE_MULETAS = r"(?:" + "|".join(sorted(MULETAS, key=len, reverse=True)) + r")"
 
 
 def norm(s: str) -> str:
     s = RE_MARCA.sub(" ", s)
     s = unicodedata.normalize("NFC", s).lower()
     s = re.sub(r"[^\w<>%\s]", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
+    return " ".join(w for w in s.split() if w not in MULETAS)
 
 
 def ler_base(caminho: Path):
     if caminho.suffix.lower() == ".json":
         dados = json.loads(caminho.read_text(encoding="utf-8"))
-        return {b["id"]: (b.get("inicio", ""), b["texto"]) for b in dados["blocos"]}
+        return {b["id"]: (b.get("inicio", ""), b["texto"]) for b in (dados.get("falas") or dados["blocos"])}
     blocos, atual = {}, None
     for linha in caminho.read_text(encoding="utf-8").splitlines():
         s = linha.strip()
@@ -64,27 +67,28 @@ def ler_base(caminho: Path):
             atual = m.group(1)
             blocos[atual] = (m.group(2) or "", m.group(4))
         elif atual and s and not s.startswith("#"):
-            # fala que continua na linha seguinte: junta ao bloco atual
+            # fala que continua na linha seguinte: junta à fala atual
             h, t = blocos[atual]
             blocos[atual] = (h, t + " " + s)
         else:
-            atual = None  # linha em branco ou título encerra o bloco
+            atual = None  # linha em branco ou título encerra a fala
     return blocos
 
 
 def intervalo_da_parte(caminho: Path):
-    m = re.search(r"Blocos:\s*\d+\s*\((T-\d+)\s*a\s*(T-\d+)\)", caminho.read_text(encoding="utf-8"))
+    m = re.search(r"(?:Blocos|Falas):\s*\d+\s*\((T-\d+)\s*a\s*(T-\d+)\)", caminho.read_text(encoding="utf-8"))
     if not m:
-        sys.exit(f"Não achei a linha 'Blocos: N (T-XXX a T-YYY)' em {caminho}")
+        sys.exit(f"Não achei a linha 'Falas: N (T-XXX a T-YYY)' em {caminho}")
     return m.group(1), m.group(2)
 
 
 def citacao_literal(texto_bloco: str, trecho: str) -> str:
-    """Devolve o trecho como está escrito no bloco (maiúsculas, pontuação), não como o modelo escreveu."""
+    """Devolve o trecho como está escrito na fala (maiúsculas, pontuação), não como o modelo escreveu."""
     palavras = norm(trecho).split()
     if not palavras:
         return trecho
-    sep = r"(?:[^\w<>%]|\[(?:VERIFICAR|CONFIRMADO)\s*:[^\]]*\])+"  # aceita marcas entre as palavras
+    # aceita entre as palavras: pontuação, marcas [VERIFICAR: ...] e muletas ("né", "tipo")
+    sep = r"(?:[^\w<>%]|\[(?:VERIFICAR|CONFIRMADO)\s*:[^\]]*\]|(?<!\w)" + RE_MULETAS + r"(?!\w))+"
     padrao = r"(?<!\w)" + sep.join(re.escape(p) for p in palavras) + r"(?!\w)"
     m = re.search(padrao, unicodedata.normalize("NFC", texto_bloco), re.I)
     return m.group(0) if m else trecho
@@ -107,7 +111,7 @@ class Resolvedor:
 
     def achar(self, trecho: str, onde: str):
         fixo = re.match(r"^\s*(T-\d{3,4})\s*\|\s*(.+)$", trecho, re.S)
-        if fixo:  # desempate: {{T-376|trecho}} — confere se o trecho está mesmo nesse bloco
+        if fixo:  # desempate: {{T-376|trecho}} — confere se o trecho está mesmo nessa fala
             bid, tr = fixo.group(1), fixo.group(2)
             if bid not in self.blocos:
                 self.problemas.append(f"{onde}: {bid} não existe (ou está fora do intervalo): \"{tr}\"")
@@ -129,13 +133,13 @@ class Resolvedor:
             fora = [k for k, t in self.todos_norm.items() if k not in self.norm and f" {alvo} " in t]
             if fora:
                 self.problemas.append(f"{onde}: trecho está fora do intervalo desta parte ({', '.join(fora[:5])}); "
-                                      f"se é uma retomada, registre como gancho (Seção 6): \"{trecho}\"")
+                                      f"\"{trecho}\"")
                 return None
             sugestao = self._parecido(alvo)
             self.problemas.append(f"{onde}: trecho não encontrado: \"{trecho}\"" + (f" — mais parecido: {sugestao}" if sugestao else ""))
         else:
-            self.problemas.append(f"{onde}: trecho aparece em {len(hits)} blocos ({', '.join(hits[:5])}); use um trecho mais longo "
-                                  f"ou indique o bloco, ex.: {{{{{hits[0]}|{trecho}}}}}: \"{trecho}\"")
+            self.problemas.append(f"{onde}: trecho aparece em {len(hits)} falas ({', '.join(hits[:5])}); use um trecho mais longo "
+                                  f"ou indique a fala, ex.: {{{{{hits[0]}|{trecho}}}}}: \"{trecho}\"")
         return None
 
     def _parecido(self, alvo):
@@ -187,7 +191,7 @@ def resolver_json(dados, R: Resolvedor, caminho="$"):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("rascunho", help="arquivo .md ou .json com evidências em {{trecho}} ou {\"trecho\": ...}")
-    ap.add_argument("--base", required=True, help="transcricao-preparada.md (ou blocos.json)")
+    ap.add_argument("--base", required=True, help="transcrição enviada à IA (saida/transcricao.md) ou falas.json")
     ap.add_argument("--saida", required=True, help="arquivo final com os IDs resolvidos")
     ap.add_argument("--parte", help="arquivo partes/parte-NN.md: limita a busca ao intervalo dessa parte")
     ap.add_argument("--de", help="primeiro ID do intervalo de busca (ex.: T-160)")
@@ -198,7 +202,7 @@ def main():
     de, ate = (intervalo_da_parte(Path(a.parte)) if a.parte else (a.de, a.ate))
     R = Resolvedor(ler_base(Path(a.base)), de, ate)
     if not R.blocos:
-        sys.exit("Nenhum bloco no formato [T-XXX] [HH:MM:SS] Nome: fala na base (ou intervalo vazio).")
+        sys.exit("Nenhuma fala no formato [T-XXX] [HH:MM:SS] Nome: fala na base (ou intervalo vazio).")
     txt = Path(a.rascunho).read_text(encoding="utf-8")
     if a.rascunho.lower().endswith(".json"):
         bloco = re.search(r"```(?:json)?\s*(\{.*\})\s*```", txt, re.S)
@@ -209,7 +213,7 @@ def main():
     faixa = f" (intervalo {de} a {ate})" if de or ate else ""
     if R.problemas:
         rel = [f"# Evidências não resolvidas{faixa}", "", f"{R.resolvidos} resolvidas, {len(R.problemas)} com problema. "
-               "Corrija os trechos no rascunho (copie da transcrição preparada) e rode de novo.", ""]
+               "Troque cada trecho abaixo por um trecho copiado literalmente de uma fala do arquivo anexado.", ""]
         rel += [f"- {p}" for p in R.problemas]
         texto = "\n".join(rel) + "\n"
         if a.saida_relatorio:

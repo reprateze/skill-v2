@@ -4,23 +4,24 @@ validar_rastreabilidade.py — validador determinístico entre as etapas do flux
 
 Confere, sem LLM, o que as "Conferências antes de entregar" das skills pedem:
 
-  Preparada x Base (Skill 1):
-    - todo [T-XXX] da preparada existe na base, na mesma ordem, com o mesmo horário e falante;
-    - blocos removidos estão registrados no relatorio-preparacao.md;
+  Transcrição enviada x base (Etapa 0):
+    - todo [T-XXX] da transcrição enviada existe na base, na mesma ordem, com o mesmo horário e falante;
+    - falas removidas estão registradas no limpeza.md;
     - números, negações, marcadores do Presidio e [inaudível] continuam presentes;
     - palavras que não existiam na fala original (sinal de reescrita).
 
-  Saídas das Skills 2, 2.5, 3 e 4 (Markdown ou JSON):
-    - todo [T-XXX] citado existe (e não aponta para bloco removido);
+  Saídas da IA e documento (JSON ou Markdown):
+    - todo [T-XXX] citado existe (e não aponta para fala removida);
     - o horário citado junto do ID bate com a base;
-    - todo trecho entre aspas existe literalmente no bloco citado na mesma linha;
+    - todo trecho entre aspas existe literalmente na fala citada na mesma linha;
     - linhas de tabela sem nenhuma evidência [T-XXX];
-    - no JSON da Skill 3: estrutura, listas fechadas (status/tipos) e evidências obrigatórias.
+    - no JSON: estrutura, listas fechadas (status/tipos/fase), evidências obrigatórias e coerência
+      (critério aponta para requisito existente; requisito em aberto tem pendência ligada).
 
 Uso:
-  python validar_rastreabilidade.py --base saida/blocos.json \\
-      --preparada transcricao-preparada.md --relatorio-preparacao relatorio-preparacao.md \\
-      extracao-reconciliada.md consolidacao.json levantamento.md \\
+  python validar_rastreabilidade.py --base saida/falas.json \\
+      --preparada saida/transcricao.md --relatorio-preparacao saida/limpeza.md \\
+      requisitos.json levantamento-requisitos.md \\
       --saida-relatorio validacao.md
 
 Código de saída: 0 sem erros, 1 com erros (avisos não falham).
@@ -61,6 +62,8 @@ ENUMS = {
     "classificacao_escopo": {"Escopo previsto", "Fora do roteiro", "Fase 2", "Fora do escopo",
                              "Já encaminhado/esclarecido"},
     "cobertura": {"Respondida", "Parcial", "Não abordada"},
+    "fase": {"Levantamento", "Entrega", "A definir"},
+    "tipo_apontamento": {"Omissão", "Status", "Valor", "Interpretação", "Evidência"},
     "categoria_rnf": {"Origem e camadas", "Campos e chaves", "Qualidade e retenção", "Governança e homologação",
                       "Disponibilidade", "Desempenho", "Volumetria", "Auditoria", "Integração",
                       "Segurança", "Contingência", "Usabilidade", "Infraestrutura"},
@@ -70,17 +73,20 @@ ENUMS = {
 # ---------------------------------------------------------------- texto
 
 
-def norm(s: str) -> str:
+# Muletas ignoradas ao comparar citações (o mesmo conjunto do resolver_evidencias.py): a IA recebe a fala crua.
+MULETAS = {"né", "tipo", "hum", "hã", "ahn", "ãh", "éh", "ah", "assim", "aí", "tá", "sabe", "entendeu", "uhum", "aham"}
+
+
+def norm(s: str, muletas=True) -> str:
     s = RE_MARCA_ANALISE.sub(" ", s)
     s = unicodedata.normalize("NFC", s).lower()
     s = s.replace("’", "'").replace("‘", "'")
     s = re.sub(r"[^\w<>%'\s]", " ", s)
-    s = s.replace("_", "_")
-    return re.sub(r"\s+", " ", s).strip()
+    return " ".join(w for w in s.split() if not (muletas and w in MULETAS))
 
 
 def palavras(s: str):
-    return norm(s).split()
+    return norm(s, muletas=False).split()
 
 
 def contar_palavras(s: str, lista):
@@ -101,10 +107,11 @@ def marcadores(s: str):
 
 
 def ler_blocos(caminho: Path):
-    """Lê blocos.json ou um .md no formato [T-001] [HH:MM:SS] Nome: fala."""
+    """Lê falas.json ou um .md no formato [T-001] [HH:MM:SS] Nome: fala."""
     if caminho.suffix.lower() == ".json":
         dados = json.loads(caminho.read_text(encoding="utf-8"))
-        return {b["id"]: b for b in dados["blocos"]}, [b["id"] for b in dados["blocos"]]
+        lista = dados.get("falas") or dados["blocos"]
+        return {b["id"]: b for b in lista}, [b["id"] for b in lista]
     blocos, ordem = {}, []
     for n, linha in enumerate(caminho.read_text(encoding="utf-8").splitlines(), 1):
         m = RE_LINHA_BLOCO.match(linha.strip())
@@ -160,7 +167,7 @@ class Achados:
         return "\n".join(out) + "\n"
 
 
-# ---------------------------------------------------------------- Skill 1: preparada x base
+# ---------------------------------------------------------------- transcrição enviada x base
 
 
 def validar_preparada(base, ordem_base, prep, ordem_prep, rel_texto, arq, A: Achados):
@@ -170,7 +177,7 @@ def validar_preparada(base, ordem_base, prep, ordem_prep, rel_texto, arq, A: Ach
         b = prep[bid]
         ln = b["linha"]
         if bid in vistos or "duplicado_linha" in b:
-            A.erro(arq, ln, f"{bid} aparece mais de uma vez (não juntar nem dividir blocos)")
+            A.erro(arq, ln, f"{bid} aparece mais de uma vez (não juntar nem dividir falas)")
         vistos.add(bid)
         if bid not in base:
             A.erro(arq, ln, f"{bid} não existe na transcrição base (ID inventado ou renumerado)")
@@ -190,7 +197,7 @@ def validar_preparada(base, ordem_base, prep, ordem_prep, rel_texto, arq, A: Ach
             if np_[n] == 0:
                 A.erro(arq, ln, f"{bid}: número '{n}' da fala original sumiu")
             elif np_[n] < q:
-                A.aviso(arq, ln, f"{bid}: número '{n}' aparece {q}x na base e {np_[n]}x na preparada (confirme se era repetição)")
+                A.aviso(arq, ln, f"{bid}: número '{n}' aparece {q}x na base e {np_[n]}x na enviada (confirme se era repetição)")
         # números por extenso e negações
         for lista, rotulo in ((NEGACOES, "negação"), (NUMEROS_POR_EXTENSO, "número por extenso")):
             cb, cp = contar_palavras(o["texto"], lista), contar_palavras(b["texto"], lista)
@@ -198,12 +205,12 @@ def validar_preparada(base, ordem_base, prep, ordem_prep, rel_texto, arq, A: Ach
                 if cp.get(w, 0) == 0:
                     A.erro(arq, ln, f"{bid}: {rotulo} '{w}' da fala original sumiu")
                 elif cp[w] < q:
-                    A.aviso(arq, ln, f"{bid}: {rotulo} '{w}' aparece {q}x na base e {cp[w]}x na preparada (confirme se era gaguejo/repetição)")
+                    A.aviso(arq, ln, f"{bid}: {rotulo} '{w}' aparece {q}x na base e {cp[w]}x na enviada (confirme se era gaguejo/repetição)")
         # marcadores
         mb, mp = marcadores(o["texto"]), marcadores(b["texto"])
         for mk, q in mb.items():
             if mp[mk] < q:
-                A.erro(arq, ln, f"{bid}: marcador {mk} sumiu ou foi alterado ({q}x na base, {mp[mk]}x na preparada)")
+                A.erro(arq, ln, f"{bid}: marcador {mk} sumiu ou foi alterado ({q}x na base, {mp[mk]}x na enviada)")
         # palavras novas = possível reescrita
         orig = set(palavras(o["texto"]))
         novas = [w for w in palavras(b["texto"]) if w not in orig]
@@ -215,9 +222,9 @@ def validar_preparada(base, ordem_base, prep, ordem_prep, rel_texto, arq, A: Ach
         registrados = ids_citados_texto(rel_texto, largura(ordem_base)) if rel_texto is not None else set()
         for bid in removidos:
             if rel_texto is None:
-                A.aviso(arq, None, f"{bid} foi removido (sem relatorio-preparacao.md para conferir o registro)")
+                A.aviso(arq, None, f"{bid} foi removido (sem limpeza.md para conferir o registro)")
             elif bid not in registrados:
-                A.erro(arq, None, f"{bid} foi removido mas não está registrado no relatorio-preparacao.md")
+                A.erro(arq, None, f"{bid} foi removido mas não está registrado no limpeza.md")
 
 
 def largura(ordem):
@@ -240,7 +247,7 @@ def checar_id(bid, base, prep, arq, ln, A):
         A.erro(arq, ln, f"{bid} citado não existe na transcrição base")
         return False
     if prep is not None and bid not in prep:
-        A.aviso(arq, ln, f"{bid} citado foi removido na preparação (bloco de ruído?)")
+        A.aviso(arq, ln, f"{bid} citado foi removido na preparação (fala de ruído?)")
     return True
 
 
@@ -261,7 +268,7 @@ def checar_citacao(cit, ids_linha, base, prep, arq, ln, A):
         if any(contem(texto_bloco(b, base, prep)) for b in ids_linha):
             return
         if prep is not None and any(contem(base[b]["texto"]) for b in ids_linha if b in base):
-            A.aviso(arq, ln, f'citação "{cit[:60]}" bate com a fala original mas não com a preparada')
+            A.aviso(arq, ln, f'citação "{cit[:60]}" bate com a fala original, mas essa fala não foi enviada à IA')
             return
     fonte = prep if prep is not None else base
     achou = [b for b, v in fonte.items() if contem(v["texto"])]
@@ -362,7 +369,9 @@ def validar_json(caminho, base, prep, larg, A):
             A.erro(arq, None, f"{onde}: valor '{valor}' fora da lista permitida ({', '.join(sorted(ENUMS[chave]))})")
 
     reqs = d.get("requisitos")
-    if not isinstance(reqs, list):
+    if not isinstance(reqs, list) and "criterios_aceite" in d and "requisitos" not in d:
+        reqs = []  # turno de critérios conferido sozinho (o passo.py confere o conjunto depois)
+    elif not isinstance(reqs, list):
         A.erro(arq, None, "campo 'requisitos' ausente ou não é lista")
         reqs = []
     ids_req = set()
@@ -393,8 +402,14 @@ def validar_json(caminho, base, prep, larg, A):
             if not str(c.get(campo, "")).strip():
                 A.erro(arq, None, f"{onde}: campo '{campo}' vazio")
         ev(c, onde)
-    for rid in sorted(ids_req - com_ca):
-        A.aviso(arq, None, f"requisito {rid} sem nenhum critério de aceite")
+    ligadas = {p.get("requisito") for p in d.get("pendencias", []) if isinstance(p, dict)}
+    ligadas |= {r for p in d.get("pendencias", []) if isinstance(p, dict) for r in (p.get("requisitos") or [])}
+    for rid in sorted(ids_req - com_ca) if "criterios_aceite" in d else []:  # no turno 1 ainda não há critérios
+        if rid.startswith("RF-") and rid not in ligadas:
+            A.erro(arq, None, f"requisito {rid} sem critério de aceite e sem pendência explicando por quê: "
+                              "escreva os critérios dele (ou, se não der para verificar, a pendência no turno 1)")
+        elif rid.startswith("RF-"):
+            A.aviso(arq, None, f"requisito {rid} sem critério de aceite (tem pendência ligada)")
 
     for k, c in enumerate(d.get("contexto", []), 1):
         ev(c, f"contexto #{k} ({c.get('topico', '?')})")
@@ -411,6 +426,34 @@ def validar_json(caminho, base, prep, larg, A):
         enum(c.get("cobertura"), "cobertura", onde)
         if c.get("cobertura") != "Não abordada":
             ev(c, onde)
+
+    # revisão independente (opcional): só aponta, não muda os itens
+    for k, ap in enumerate(d.get("apontamentos_revisao", []), 1):
+        onde = f"apontamento #{k} ({ap.get('item') or 'sem item'})"
+        enum(ap.get("tipo"), "tipo_apontamento", onde)
+        if ap.get("item") and ap["item"] not in ids_req:
+            A.erro(arq, None, f"{onde}: item '{ap['item']}' não existe (use o ID de um requisito ou null)")
+        if not str(ap.get("descricao", "")).strip():
+            A.erro(arq, None, f"{onde}: campo 'descricao' vazio")
+        ev(ap, onde)
+
+    # coerência entre as partes do JSON (cada turno chega separado; aqui é o conjunto)
+    obj = d.get("objetivo")
+    if "objetivo" in d and not (isinstance(obj, dict) and str(obj.get("levantamento", "")).strip()
+                                and str(obj.get("entrega", "")).strip()):
+        A.aviso(arq, None, "objetivo sem 'levantamento' e 'entrega' preenchidos")
+    if "demanda_de_dados" in d and not isinstance(d["demanda_de_dados"], bool):
+        A.erro(arq, None, "demanda_de_dados deve ser true ou false")
+    for k, c in enumerate(d.get("criterios_aceite", []), 1):
+        if "fase" in c:
+            enum(c.get("fase"), "fase", f"critério #{k} ({c.get('requisito', '?')})")
+    for r in reqs:
+        if r.get("status") in ("Provisória", "Divergente", "Em aberto") and r.get("id") not in ligadas:
+            A.aviso(arq, None, f"requisito {r.get('id')} está '{r.get('status')}' e nenhuma pendência aponta para ele "
+                               "(campo 'requisito' da pendência)")
+    for k, p in enumerate(d.get("pendencias", []), 1):
+        if isinstance(p, dict) and p.get("requisito") and p["requisito"] not in ids_req:
+            A.erro(arq, None, f"pendência #{k}: requisito '{p['requisito']}' não existe")
 
     # IDs soltos em textos livres
     def varrer(o, caminho_json="$"):
@@ -432,14 +475,14 @@ def validar_json(caminho, base, prep, larg, A):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", required=True, help="blocos.json (ou transcricao-base.md) gerado por preparar_blocos.py")
-    ap.add_argument("--preparada", help="transcricao-preparada.md (saída da Skill 1)")
-    ap.add_argument("--relatorio-preparacao", help="relatorio-preparacao.md (saída da Skill 1)")
+    ap.add_argument("--base", required=True, help="falas.json (ou transcricao-base.md) gerado por preparar_transcricao.py")
+    ap.add_argument("--preparada", help="transcrição enviada à IA (saida/transcricao.md)")
+    ap.add_argument("--relatorio-preparacao", help="registro das falas removidas (saida/limpeza.md)")
     ap.add_argument("--saida-relatorio", help="grava o resultado em Markdown neste arquivo")
     ap.add_argument("--sem-perda", action="append", default=[], metavar="ORIGEM=>DESTINO",
                     help="confere que todo [T-XXX] citado nos arquivos de ORIGEM (aceita curinga) também é citado "
                          "no DESTINO. Ex.: --sem-perda 'extracao-parte-*.md=>extracao-reconciliada.md'")
-    ap.add_argument("saidas", nargs="*", help="saídas das Skills 2, 2.5, 3 e 4 (.md ou .json)")
+    ap.add_argument("saidas", nargs="*", help="saídas a conferir (.json da IA ou .md do documento)")
     a = ap.parse_args()
 
     A = Achados()
@@ -454,7 +497,7 @@ def main():
         p = Path(a.preparada)
         prep, ordem_prep = ler_blocos(p)
         if not prep:
-            A.erro(p.name, None, "nenhum bloco no formato [T-XXX] [HH:MM:SS] Nome: fala")
+            A.erro(p.name, None, "nenhuma fala no formato [T-XXX] [HH:MM:SS] Nome: fala")
         rel = Path(a.relatorio_preparacao).read_text(encoding="utf-8") if a.relatorio_preparacao else None
         validar_preparada(base, ordem_base, prep, ordem_prep, rel, p.name, A)
         verificados.append(p.name)

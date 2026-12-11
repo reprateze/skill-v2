@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """
-preparar_blocos.py — Etapa 0 (determinística) do fluxo de Requisitos e QA.
+preparar_transcricao.py — Etapa 0 (determinística, sem IA) do fluxo de requisitos.
 
 Converte a transcrição bruta da reunião (VTT do Teams, DOCX do Teams ou texto)
-em blocos de fala com IDs fixos [T-XXX] e horário de início [HH:MM:SS].
+em falas numeradas com IDs fixos [T-XXX] e horário de início [HH:MM:SS].
 Os IDs gerados aqui são a referência oficial de rastreabilidade: as skills
 seguintes NUNCA renumeram, apenas citam.
 
 Saídas (na pasta --saida):
-  transcricao-base.md   -> entrada da Skill 1 (um bloco por linha)
-  blocos.json           -> base para o validador (validar_rastreabilidade.py)
-  participantes.md      -> tabela para o analista confirmar papel/área de cada pessoa
-  partes/parte-NN.md    -> recortes de ~20 min (entre blocos) para Skills 1 e 2
+  transcricao.md        -> o que vai para a IA: uma fala por linha, sem o ruído mecânico
+  transcricao-base.md   -> todas as falas, inclusive as removidas (referência)
+  limpeza.md            -> falas removidas pelo script, com motivo e texto (fica no computador)
+  falas.json           -> base para o resolvedor e o validador
+  participantes.md      -> tabela para o analista preencher o papel/área de cada pessoa
 
 Uso:
-  python preparar_blocos.py reuniao.vtt --saida saida/
-  python preparar_blocos.py reuniao.docx --saida saida/ --partes-min 15 --max-bloco-seg 120
+  python preparar_transcricao.py reuniao.vtt --saida saida/
+  python preparar_transcricao.py reuniao.docx --saida saida/ --max-fala-seg 120
 
 Sem dependências externas (somente biblioteca padrão do Python 3.8+).
 """
@@ -145,7 +146,7 @@ RE_SISTEMA = re.compile(
 
 def ler_linhas(linhas, avisos):
     """Lê texto simples / parágrafos de DOCX. Retorna eventos (ini, fim, falante, fala)."""
-    # DOCX antigo do Stream: blocos no estilo VTT dentro do documento
+    # DOCX antigo do Stream: falas no estilo VTT dentro do documento
     if any(RE_CUE.match(l) for l in linhas[:200]):
         return ler_vtt("\n".join(linhas))
 
@@ -224,13 +225,13 @@ def ler_linhas(linhas, avisos):
     fechar()
     if marcas_meet:
         avisos.append(
-            "Formato Google Meet: a origem só marca o horário a cada ~5 min. Cada bloco recebe a última marca "
+            "Formato Google Meet: a origem só marca o horário a cada ~5 min. Cada fala recebe a última marca "
             "antes dele, ou seja, o horário indica 'a partir de' (a fala real pode ser até ~5 min depois)."
         )
     if preambulo:
         avisos.append(
             f"{len(preambulo)} linha(s) antes da primeira fala foram tratadas como cabeçalho "
-            f"do arquivo e não entraram nos blocos: {' | '.join(preambulo[:5])}"
+            f"do arquivo e não entraram nas falas: {' | '.join(preambulo[:5])}"
             + (" ..." if len(preambulo) > 5 else "")
         )
     return eventos
@@ -320,76 +321,113 @@ def cabecalho(nome_reuniao, blocos, titulo, extra=""):
         f"Reunião: {nome_reuniao}\n"
         f"Participantes: {', '.join(participantes)}\n"
         f"Duração: {dur}\n"
-        f"Blocos: {len(blocos)} ({blocos[0]['id']} a {blocos[-1]['id']})\n"
+        f"Falas: {len(blocos)} ({blocos[0]['id']} a {blocos[-1]['id']})\n"
         f"{extra}"
-        f"<!-- IDs [T-XXX] gerados por script. Não renumerar, não juntar nem dividir blocos. -->\n\n"
+        f"<!-- IDs [T-XXX] gerados por script. Não renumerar, não juntar nem dividir falas. -->\n\n"
     )
 
 
-def gravar(saida: Path, nome_reuniao, blocos, avisos, partes_min):
+# ---------------------------------------------------------------- ruído mecânico (conservador)
+# Só sai fala INTEIRA, e só quando é certamente ruído: muleta/concordância sem resposta, logística de áudio e
+# vídeo, ou saudação/despedida pura. Fala com número ou negação nunca sai. Respostas curtas ("sim", "não",
+# "isso", "ok", "fechado", "combinado") nunca saem: podem responder uma pergunta. O ID removido não é reusado
+# (a numeração fica com um buraco) e cada remoção vai para limpeza.md, com o texto: nada some em silêncio.
+
+MULETAS = {"uhum", "aham", "hum", "hm", "hmm", "hã", "ahn", "ãh", "éh", "ah", "risos", "peraí", "pera"}
+SAUDACAO = {"tchau", "valeu", "obrigado", "obrigada", "obrigadão", "até", "mais", "logo", "a", "o", "e",
+            "bom", "boa", "dia", "tarde", "noite", "viagem", "abraço", "abraços", "falou", "gente", "pessoal",
+            "todos", "vocês", "pra", "para", "semana", "próxima", "ótimo", "ótima", "final", "de"}
+GATILHO_SAUDACAO = {"tchau", "valeu", "obrigado", "obrigada", "bom", "boa", "abraço", "falou"}
+# Logística só conta quando é sobre a própria reunião, em 1ª/2ª pessoa ("tão me ouvindo?", "caiu minha internet").
+# Frases sobre o sistema ("o app abre a câmera", "a internet da loja é ruim") não casam.
+LOGISTICA = re.compile(
+    r"\b(t[aã]o|est[aã]o|t[aá]|consegue[m]?|d[aá] pra)\s+me\s+(ouvi\w*|escut\w*|ver|vendo)\b|"
+    r"\bouvindo sim\b|\bme (ouve|escuta)m?\s*\?|"
+    r"\b(vou|deixa eu|posso|t[oô]|estou)\s+(compartilh\w+)\s+(a\s+|minha\s+)?tela\b|"
+    r"\b(veem|v[eê]em|v[eê]|enxerga\w*)\s+(a\s+)?minha\s+tela\b|"
+    r"\bcortando\b.*\b(seu|teu|meu|o)\s+(áudio|audio|som|voz)\b|"
+    r"\b(vou|deixa eu)\s+(lig\w+|deslig\w+|abr\w+|fech\w+)\s+(a\s+|minha\s+)?c[aâ]mera\b|"
+    r"\b(meu|seu|teu)\s+microfone\b|\bt[aá]\s+(no\s+mudo|mutad[oa])\b|"
+    r"\bcaiu\s+(a\s+|minha\s+)?(conex\w+|internet|chamada)\b|\bminha\s+internet\b|\b(eu\s+travei|travou\s+aqui)\b|"
+    r"\b(entrou|saiu|voltou)\s+(na|da)\s+(reuni\w+|chamada)\b", re.I)
+NEGACAO = re.compile(r"\b(não|nao|nunca|nenhum|nenhuma|jamais|nada|nem)\b", re.I)
+
+
+def motivo_ruido(texto: str, nomes=frozenset()):
+    """Devolve o motivo se a fala inteira for ruído certo; senão None (fica)."""
+    palavras = re.findall(r"[\wÀ-ÿ]+", texto.lower())
+    if not palavras:
+        return None
+    if re.search(r"\d", texto) or NEGACAO.search(texto) or RE_MARCADOR.search(texto):
+        return None
+    if all(w in MULETAS for w in palavras):
+        return "muleta ou concordância sem conteúdo"
+    if len(palavras) <= 10 and LOGISTICA.search(texto):
+        return "logística da reunião (áudio, vídeo, tela, conexão)"
+    if len(palavras) <= 12 and any(w in GATILHO_SAUDACAO for w in palavras) \
+            and all(w in SAUDACAO or w in MULETAS or w in nomes for w in palavras):
+        return "saudação ou despedida"
+    return None
+
+
+def marcar_ruido(blocos):
+    nomes = frozenset(w for b in blocos for w in re.findall(r"[\wÀ-ÿ]+", (b["falante"] or "").lower()))
+    for b in blocos:
+        if "ruido" not in b:  # na anonimização vale a marcação feita no texto original (Etapa 0)
+            b["ruido"] = motivo_ruido(b["texto"], nomes) or ""
+    return [b for b in blocos if b["ruido"]]
+
+
+def gravar(saida: Path, nome_reuniao, blocos, avisos):
+    """Grava falas.json (todos), transcricao-base.md (todos), transcricao.md (sem o ruído: é o que vai para a IA),
+    limpeza.md (o que saiu e por quê) e participantes.md. Devolve (n_mantidos, n_removidos)."""
     saida.mkdir(parents=True, exist_ok=True)
+    for antigo in (saida / "partes").glob("parte-*.md") if (saida / "partes").exists() else []:
+        antigo.unlink()  # análises antigas
+    removidos = marcar_ruido(blocos)
+    mantidos = [b for b in blocos if not b["ruido"]]
 
     corpo = "\n\n".join(linha_bloco(b) for b in blocos) + "\n"
     (saida / "transcricao-base.md").write_text(
-        cabecalho(nome_reuniao, blocos, "Transcrição base") + corpo, encoding="utf-8"
+        cabecalho(nome_reuniao, blocos, "Transcrição base (completa)") + corpo, encoding="utf-8"
     )
+    extra = (f"Removidos pelo script: {len(removidos)} fala(s) de ruído (a numeração tem buracos de propósito; "
+             f"lista em limpeza.md)\n" if removidos else "")
+    (saida / "transcricao.md").write_text(
+        cabecalho(nome_reuniao, mantidos, "Transcrição da reunião", extra)
+        + "\n\n".join(linha_bloco(b) for b in mantidos) + "\n", encoding="utf-8")
+
+    linhas = ["# Limpeza feita pelo script (Etapa 0)", f"Reunião: {nome_reuniao}", "",
+              f"{len(removidos)} de {len(blocos)} falas saíram da transcrição enviada à IA. Regra: só sai a fala "
+              "inteira que é certamente ruído; fala com número, negação ou marcador nunca sai, e respostas curtas "
+              "(sim, não, isso, ok, fechado) ficam.", "",
+              "| Fala | Horário | Motivo | Texto original |", "|---|---|---|---|"]
+    linhas += [f"| {b['id']} | {b['inicio']} | {b['ruido']} | {b['texto'].replace('|', '/')} |" for b in removidos]
+    (saida / "limpeza.md").write_text("\n".join(linhas) + "\n", encoding="utf-8")
 
     dados = {
         "reuniao": nome_reuniao,
-        "total_blocos": len(blocos),
+        "total_falas": len(blocos),
         "avisos": avisos,
-        "blocos": [
-            {k: b[k] for k in ("id", "inicio", "fim", "falante", "texto")} for b in blocos
+        "falas": [
+            {k: b[k] for k in ("id", "inicio", "fim", "falante", "texto", "ruido")} for b in blocos
         ],
     }
-    (saida / "blocos.json").write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    (saida / "falas.json").write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
 
     participantes = list(dict.fromkeys(b["falante"] for b in blocos))
     linhas = [
-        "# Participantes — confirmar papel/área antes da Skill 2",
+        "# Participantes: preencher o papel/área de cada pessoa antes do envio",
         f"Reunião: {nome_reuniao}",
         "",
-        "| Nome (como na transcrição) | Nº de blocos | Papel / Área (preencher) |",
+        "| Nome (como na transcrição) | Nº de falas | Papel / Área (preencher) |",
         "|---|---|---|",
     ]
     for p in participantes:
         n = sum(1 for b in blocos if b["falante"] == p)
         linhas.append(f"| {p} | {n} | A confirmar |")
     (saida / "participantes.md").write_text("\n".join(linhas) + "\n", encoding="utf-8")
-
-    # partes de ~N minutos, sempre cortando entre blocos
-    pasta_partes = saida / "partes"
-    pasta_partes.mkdir(exist_ok=True)
-    for antigo in pasta_partes.glob("parte-*.md"):
-        antigo.unlink()
-    partes, atual, ini_parte = [], [], None
-    limite = partes_min * 60
-    max_blocos_sem_h = 150
-    for b in blocos:
-        s = b["inicio_seg"]
-        if atual and (
-            (s is not None and ini_parte is not None and s - ini_parte >= limite)
-            or (s is None and len(atual) >= max_blocos_sem_h)
-        ):
-            partes.append(atual)
-            atual, ini_parte = [], None
-        if ini_parte is None:
-            ini_parte = s
-        atual.append(b)
-    if atual:
-        # sobra pequena no final (ex.: falas depois do encerramento) vai para a parte anterior
-        if partes and len(atual) < 10:
-            partes[-1].extend(atual)
-        else:
-            partes.append(atual)
-    for n, p in enumerate(partes, 1):
-        extra = f"Parte: {n} de {len(partes)}\n"
-        (pasta_partes / f"parte-{n:02d}.md").write_text(
-            cabecalho(nome_reuniao, p, "Transcrição base — parte", extra)
-            + "\n\n".join(linha_bloco(b) for b in p) + "\n",
-            encoding="utf-8",
-        )
-    return len(partes)
+    return len(mantidos), len(removidos)
 
 
 def main():
@@ -397,9 +435,8 @@ def main():
     ap.add_argument("entrada", help="arquivo .vtt, .docx, .txt ou .md")
     ap.add_argument("--saida", default="saida", help="pasta de saída (padrão: saida/)")
     ap.add_argument("--nome-reuniao", help="nome da reunião (padrão: nome do arquivo)")
-    ap.add_argument("--max-bloco-seg", type=int, default=120,
-                    help="tempo máximo de um bloco ao juntar falas seguidas da mesma pessoa (padrão: 120)")
-    ap.add_argument("--partes-min", type=int, default=20, help="tamanho de cada parte em minutos (padrão: 20)")
+    ap.add_argument("--max-fala-seg", type=int, default=120,
+                    help="tempo máximo de uma fala ao juntar falas seguidas da mesma pessoa (padrão: 120)")
     ap.add_argument("--falante-compartilhado", action="append", default=[], metavar="NOME",
                     help="nome de falante usado por várias pessoas (microfone de sala); nunca juntar suas falas. "
                          "Nomes com 'Sala', 'Room' ou 'Reunião' já são tratados assim.")
@@ -423,7 +460,7 @@ def main():
     if not eventos:
         sys.exit("Nenhuma fala reconhecida. Confira o formato do arquivo.")
     if all(e[0] is None for e in eventos):
-        avisos.append("A origem não tem horários: os blocos saem sem [HH:MM:SS] (não inventar horários).")
+        avisos.append("A origem não tem horários: as falas saem sem [HH:MM:SS] (não inventar horários).")
     anon = sorted({e[2] for e in eventos if eh_marcador(e[2])})
     if anon:
         avisos.append(
@@ -441,11 +478,11 @@ def main():
     if sem_nome:
         avisos.append(f"{sem_nome} fala(s) sem nome de falante na origem: marcadas como '{SEM_NOME}'.")
 
-    blocos = juntar_em_blocos(eventos, a.max_bloco_seg, avisos)
-    n_partes = gravar(Path(a.saida), a.nome_reuniao or entrada.name, blocos, avisos, a.partes_min)
+    blocos = juntar_em_blocos(eventos, a.max_fala_seg, avisos)
+    mantidos, removidos = gravar(Path(a.saida), a.nome_reuniao or entrada.name, blocos, avisos)
 
-    print(f"OK: {len(eventos)} falas -> {len(blocos)} blocos ({blocos[0]['id']} a {blocos[-1]['id']}), "
-          f"{n_partes} parte(s). Saída em {a.saida}/")
+    print(f"OK: {len(blocos)} falas numeradas ({blocos[0]['id']} a {blocos[-1]['id']}); "
+          f"{removidos} de ruído removido(s) (ver limpeza.md), {mantidos} vão para a IA. Saída em {a.saida}/")
     for av in avisos:
         print(f"AVISO: {av}")
 

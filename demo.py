@@ -1,29 +1,30 @@
 #!/usr/bin/env python3
 """
-demo.py — o fluxo inteiro rodando na mão com o Gemini web, sem precisar mexer no terminal a cada etapa.
+demo.py — o fluxo inteiro com o Gemini web, sem digitar comando a cada etapa.
 
     python demo.py nova REUNIAO.txt [--nome "Nome"]   começa uma análise e fica acompanhando (modo ao vivo)
+    python demo.py exemplo                            começa com a reunião de exemplo (participantes e sigilosos prontos)
     python demo.py                                    volta a acompanhar a análise atual (depois de um Ctrl+C)
-    python demo.py onde                               só mostra onde parou e copia de novo o pedido
+    python demo.py onde                               mostra onde parou e copia de novo o pedido
+    python demo.py revisao                            depois do documento: revisão independente (opcional), conversa nova
+    python demo.py gravada                            plano B: usa a resposta gravada da etapa atual (só na reunião de exemplo)
     python demo.py ARQUIVO...                         processa arquivos de resposta e sai (sem acompanhar)
 
-Modo ao vivo: o demo.py fica de olho na pasta de downloads. Em cada etapa ele copia o pedido
-(ex.: "@requisitos-1-preparacao Prepare a parte 01") e abre a pasta dos anexos. No Gemini você abre uma conversa
-nova, cola o pedido, arrasta os arquivos e BAIXA o arquivo que o Gemini gerar. O demo.py percebe o download,
-confere (resolvedor + validador, pelo gemini/passo.py) e já prepara a etapa seguinte.
-
+O fluxo tem uma habilidade por etapa no Gemini, cada uma numa conversa NOVA:
+  1. Privacidade (no computador): você preenche o papel de cada pessoa e os termos sigilosos; o script anonimiza.
+  2. Etapa 1, extração: lê a reunião inteira e devolve contexto, objetivo, requisitos e pendências.
+  3. Etapa 2, consolidação: lê a extração e um recorte da reunião e devolve critérios, escopo e cobertura.
+  4. Etapa 3, revisão independente (opcional): lê a reunião e o resultado e só aponta problemas (Anexo E).
+Em cada etapa: conversa NOVA, cole o pedido, arraste os anexos e baixe o arquivo que o Gemini gerar.
+O demo.py fica de olho na pasta de downloads: cada arquivo baixado é conferido na hora (resolvedor + validador).
   - Reprovou: a correção fica copiada; cole na MESMA conversa e baixe o arquivo novo.
-  - Resposta em dois arquivos (etapa 1): baixe os dois; ele junta.
-  - O Gemini respondeu só em texto, sem arquivo: clique em copiar e aperte Enter no terminal.
-  - Privacidade (logo no começo): ele abre participantes.md e sigilosos.txt; preencha, salve e aperte Enter.
-    Só depois disso algo vai para o Gemini, já sem nomes de pessoas e empresas.
-  - Checkpoint: ele abre a transcrição preparada para revisar as marcas [VERIFICAR]; salve e aperte Enter.
+  - O Gemini respondeu só em texto, sem arquivo: clique em copiar na resposta e aperte Enter no terminal.
+No fim, o documento é montado por script e abre sozinho.
 
 A análise atual fica em execucoes/.atual.
 """
 
 import hashlib
-import os
 import re
 import shutil
 import subprocess
@@ -38,17 +39,16 @@ import sistema  # noqa: E402
 PASSO = RAIZ / "gemini" / "passo.py"
 EXECUCOES = RAIZ / "execucoes"
 ATUAL = EXECUCOES / ".atual"
+DEMO = RAIZ / "demo"
 
-PEDIDOS = {  # o mesmo texto do painel
-    "1": ("requisitos-1-preparacao", "Prepare a parte {nn}", "etapa-1-parte-{nn}"),
-    "2": ("requisitos-2-extracao", "Extraia a reunião", "etapa-2"),
-    "2-parte": ("requisitos-2-extracao-partes", "Extraia a parte {nn}", "etapa-2-parte-{nn}"),
-    "2.5": ("requisitos-2-5-reconciliacao", "Reconcilie as partes", "etapa-2.5"),
-    "3": ("requisitos-3-consolidacao", "Consolide em JSON", "etapa-3"),
-    "4": ("requisitos-4-documento", "Gere o documento de requisitos", "etapa-4"),
+PEDIDOS = {
+    1: "@requisitos-1-extracao Extraia os requisitos desta reunião: contexto, objetivo, requisitos e pendências.",
+    2: "@requisitos-2-consolidacao Consolide a extração anexada: critérios de aceite, escopo, cobertura do roteiro "
+       "e falas importantes que ficaram de fora.",
+    3: "@requisitos-3-revisao Revise o levantamento anexado contra a transcrição e aponte os problemas.",
 }
-NOMES = {"privacidade": "Privacidade", "1": "Preparação", "checkpoint": "Checkpoint", "2": "Extração",
-         "2.5": "Reconciliação", "3": "Consolidação", "4": "Documento"}
+NOMES = {"privacidade": "Privacidade", 1: "Etapa 1: extração", 2: "Etapa 2: consolidação",
+         3: "Etapa 3: revisão", "fim": "Documento"}
 EXTENSOES = {".md", ".json", ".txt"}
 
 AO_VIVO = False  # muda as instruções: no modo ao vivo não se digita comando
@@ -66,8 +66,6 @@ def _cor(codigo):
 
 VERDE, VERMELHO, AMARELO, AZUL, NEGRITO, CINZA = (_cor(c) for c in ("32", "31", "33", "36", "1", "2"))
 
-
-# ------------------------------------------------------------------ área de transferência e janelas
 
 def colar():
     texto = sistema.colar()
@@ -88,135 +86,81 @@ def pasta_atual():
     return p
 
 
-def partes(p):
-    return sorted(x.stem.split("-")[1] for x in (p / "saida" / "partes").glob("parte-*.md"))
-
-
-def modo(p):
-    """'unica' = extração da reunião inteira; 'partes' = reunião longa (ou análise antiga): por parte + 2.5."""
-    arq = p / "modo.txt"
-    return arq.read_text(encoding="utf-8").strip() if arq.exists() else "partes"
-
-
-def ordem(p):
-    privacidade = ["privacidade"] if (p / "sigilosos.txt").exists() else []
-    return privacidade + ["1", "checkpoint", "2"] + (["2.5"] if modo(p) == "partes" else []) + ["3", "4"]
-
-
 def etapa_atual(p):
-    """Deduz a etapa pelos arquivos (o passo.py só deixa na pasta o que passou na validação)."""
-    if (p / "sigilosos.txt").exists() and not (p / "privado" / "mapa.json").exists():
-        return "privacidade", None
-    nns = partes(p)
-    for nn in nns:
-        if not (p / "skill1" / f"preparada-parte-{nn}.md").exists():
-            return "1", nn
-    if not ((p / ".checkpoint-ok").exists() or (p / "fatias").exists()):
-        return "checkpoint", None
-    if modo(p) == "partes":
-        for nn in nns:
-            if not (p / f"extracao-parte-{nn}.md").exists():
-                return "2", nn
-    for etapa, arq in (("2", "extracao-reconciliada.md"), ("3", "consolidacao.json"),
-                       ("4", "levantamento-requisitos.md")):
-        if etapa == "2" and modo(p) == "partes":
-            etapa = "2.5"
-        if not (p / arq).exists():
-            return etapa, None
-    return "fim", None
+    """Deduz a etapa pelos arquivos (o passo.py só deixa na pasta o que passou na conferência)."""
+    if not (p / "privado" / "mapa.json").exists():
+        return "privacidade"
+    for n in (1, 2):
+        if not (p / f"etapa-{n}.json").exists():
+            return n
+    if (p / ".revisao").exists() and not (p / "etapa-3.json").exists():
+        return 3
+    return "fim"
 
 
-def chave(etapa, nn):
-    return "2-parte" if etapa == "2" and nn else etapa
-
-
-def pedido(etapa, nn):
-    hab, texto, _ = PEDIDOS[chave(etapa, nn)]
-    return f"@{hab} {texto.format(nn=nn)}"
-
-
-def pasta_envio(p, etapa, nn):
-    d = p / "enviar" / PEDIDOS[chave(etapa, nn)][2].format(nn=nn)
-    if etapa == "1":  # o passo.py põe todas as partes juntas; aqui cada parte tem a sua pasta
-        d.mkdir(parents=True, exist_ok=True)
-        for a in [p / "saida" / "partes" / f"parte-{nn}.md"] + sorted(p.glob("roteiro.*")) + sorted(p.glob("glossario.*")):
-            shutil.copy(a, d / a.name)
-    return d
+def com_revisao(p):
+    return (p / ".revisao").exists() or (p / "etapa-3.json").exists()
 
 
 def progresso(p, etapa):
-    """Linha do tipo: ✔ Preparação  ▶ Checkpoint  · Extração ..."""
-    seq = ordem(p)
-    atual = len(seq) if etapa == "fim" else seq.index(etapa)
+    seq = ["privacidade", 1, 2] + ([3] if com_revisao(p) else []) + ["fim"]
+    atual = seq.index(etapa)
     itens = []
     for i, e in enumerate(seq):
-        if i < atual:
-            itens.append(VERDE("✔ " + NOMES[e]))
+        if i < atual or (e == "fim" and etapa == "fim"):
+            itens.append(VERDE("[ok] " + NOMES[e]))
         elif i == atual:
-            itens.append(NEGRITO(AZUL("▶ " + NOMES[e])))
+            itens.append(NEGRITO(AZUL("[>>] " + NOMES[e])))
         else:
-            itens.append(CINZA("· " + NOMES[e]))
+            itens.append(CINZA("[  ] " + NOMES[e]))
     return "  ".join(itens)
-
-
-def marcas_pendentes(p):
-    prep = (p / "transcricao-preparada.md").read_text(encoding="utf-8")
-    return re.findall(r"\[VERIFICAR[^\]]*\]|\[CONFIRMADO:[^\]]*\?\s*\]", prep)
 
 
 def instruir(p, abrir_pasta=True):
     """Mostra o que fazer agora e deixa o pedido copiado."""
-    etapa, nn = etapa_atual(p)
-    print("\n" + "─" * 70)
+    etapa = etapa_atual(p)
+    print("\n" + "-" * 70)
     print(progresso(p, etapa))
     print()
     if etapa == "fim":
         docx = p / "levantamento-requisitos.docx"
-        print(VERDE(NEGRITO("✅ PRONTO: documento de requisitos gerado e conferido.")))
+        print(VERDE(NEGRITO("PRONTO: documento de requisitos gerado e conferido.")))
         print(f"   {p / 'levantamento-requisitos.md'}")
         if docx.exists():
             print(f"   {docx}")
+        print(f"   Revisão do analista: {p / 'revisao.md'}")
         print(f"   Conferência: {p / 'validacao.md'}")
         reais = p / "levantamento-requisitos-nomes-reais.md"
         if reais.exists():
             print(f"   Com os nomes reais (só para uso interno): {reais}")
+        if not (p / "etapa-3.json").exists():
+            print(CINZA("   Opcional: revisão independente numa conversa nova (Anexo E): python demo.py revisao"))
         return
     if etapa == "privacidade":
-        print(NEGRITO("🔒 PRIVACIDADE: você preenche (sem Gemini). Nada foi enviado ainda."))
+        print(NEGRITO("PRIVACIDADE: você preenche, no computador. Nada foi enviado ao Gemini ainda."))
         print("   1. participantes.md: troque cada 'A confirmar' pelo papel da pessoa, ex.: Diretor Comercial (Empresa X)")
         print("   2. sigilosos.txt: tire o '# ' das sugestões que forem sigilosas (empresas, clientes, pessoas de fora)")
         print("      e acrescente o que faltar. Nome de sistema que a análise precisa (ex.: SAP) normalmente fica.")
         print("   " + ("Os dois arquivos foram abertos. Edite, salve e aperte Enter aqui."
                        if AO_VIVO else "Depois rode: python demo.py"))
         return
-    if etapa == "checkpoint":
-        marcas = marcas_pendentes(p)
-        print(NEGRITO("👤 CHECKPOINT: você revisa (sem Gemini)"))
-        print(f"   transcricao-preparada.md: troque cada marca por [CONFIRMADO: termo], sem '?' ({len(marcas)} marca(s))")
-        for m in marcas:
-            print(f"        - {m}")
-        if not (p / "sigilosos.txt").exists():  # análise antiga: papéis ainda são preenchidos aqui
-            print("   participantes.md: troque cada 'A confirmar' pelo papel da pessoa")
-        print("   " + ("O arquivo foi aberto. Edite (se houver marca), salve e aperte Enter aqui."
-                       if AO_VIVO else "Depois rode: python demo.py"))
-        return
-    envio = pasta_envio(p, etapa, nn)
-    txt = pedido(etapa, nn)
+    n = etapa
+    txt = PEDIDOS[n]
     copiou = copiar(txt)
-    titulo = f"{NOMES[etapa]}" + (f": parte {nn} de {len(partes(p))}" if nn else "")
-    print(NEGRITO(f"🤖 {titulo}"))
-    print(f"   1. Gemini: conversa NOVA → Ctrl+V {'(pedido já copiado)' if copiou else ''}")
+    print(NEGRITO(f"GEMINI, {NOMES[n].upper()}"))
+    print(f"   1. Gemini: conversa NOVA, Ctrl+V {'(pedido já copiado)' if copiou else ''}")
     print(f"        {AZUL(txt)}")
+    envio = p / "enviar"
     print(f"   2. Arraste os arquivos da janela que abriu: {', '.join(a.name for a in sorted(envio.iterdir()))}")
-    print("   3. " + ("Baixe o arquivo que o Gemini gerar. O resto é comigo."
-                    if AO_VIVO else "Copie a resposta do Gemini e rode: python demo.py"))
     if abrir_pasta:
         abrir(envio)
+    print("   3. " + ("Baixe o arquivo que o Gemini gerar (ou copie a resposta e aperte Enter). O resto é comigo."
+                    if AO_VIVO else "Copie a resposta do Gemini e rode: python demo.py"))
 
 
 # ------------------------------------------------------------------ comandos
 
-def nova(args):
+def nova(args, exemplo=False):
     if not args:
         raise Parar("Uso: python demo.py nova REUNIAO.txt [--nome \"Nome da reunião\"]")
     transcricao = Path(args[0]).expanduser().resolve()
@@ -226,39 +170,36 @@ def nova(args):
     slug = re.sub(r"[^\w\-]+", "-", nome.lower()).strip("-")[:60] or "analise"
     p = EXECUCOES / slug
     if p.exists():
-        raise Parar(f"Já existe {p}.\nApague a pasta {p.relative_to(RAIZ)} ou use outro --nome.")
+        if not exemplo:
+            raise Parar(f"Já existe {p}.\nApague a pasta {p.relative_to(RAIZ)} ou use outro --nome.")
+        shutil.rmtree(p)  # a reunião de exemplo recomeça do zero a cada demonstração
     r = subprocess.run([sys.executable, "-X", "utf8", str(PASSO), "0", str(transcricao), "--nome", nome, "--pasta", str(p)],
                        cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         print(r.stdout + r.stderr)
         raise Parar("A etapa 0 falhou (veja acima).")
     ok = r.stdout.splitlines()[0] if r.stdout else ""
-    print(VERDE("✔ Etapa 0 (script): ") + ok.replace("OK: ", "").split(". Saída")[0])
+    print(VERDE("[ok] Preparação (script): ") + ok.replace("OK: ", "").split(" Saída em")[0])
+    if exemplo:
+        shutil.copy(DEMO / "participantes.md", p / "participantes.md")
+        shutil.copy(DEMO / "sigilosos.txt", p / "sigilosos.txt")
+        (p / ".exemplo").write_text("ok\n", encoding="utf-8")
+        print(CINZA("   (reunião de exemplo: participantes.md e sigilosos.txt já vêm preenchidos; confira e aperte Enter)"))
     EXECUCOES.mkdir(exist_ok=True)
     ATUAL.write_text(str(p), encoding="utf-8")
     return p
 
 
 def privacidade(p):
-    faltam = re.findall(r"^\|\s*([^|]+?)\s*\|\s*\d+\s*\|\s*A confirmar\s*\|", (p / "participantes.md").read_text(encoding="utf-8"), re.M)
+    faltam = re.findall(r"^\|\s*([^|]+?)\s*\|\s*\d+\s*\|\s*A confirmar\s*\|",
+                        (p / "participantes.md").read_text(encoding="utf-8"), re.M)
     if faltam:
         raise Parar(f"Falta o papel de: {', '.join(faltam)} (participantes.md). Preencha, salve e "
                     + ("aperte Enter de novo." if AO_VIVO else "rode python demo.py de novo."))
     cod, saida = rodar_passo(p, ["anonimizar"])
     if cod != 0:
         raise Parar("A anonimização falhou (veja acima).")
-    print(VERDE("✔ Transcrição anonimizada no seu computador. Os originais ficaram em privado/ (nunca anexe)."))
-    instruir(p)
-
-
-def checkpoint(p):
-    marcas = marcas_pendentes(p)
-    if marcas:
-        raise Parar(f"Ainda há {len(marcas)} marca(s) para resolver em transcricao-preparada.md: {', '.join(marcas)}\n"
-                    "Troque por [CONFIRMADO: termo], sem '?', salve e "
-                    + ("aperte Enter de novo." if AO_VIVO else "rode python demo.py de novo."))
-    rodar_passo(p, ["checkpoint"])
-    print(VERDE("✔ Checkpoint registrado."))
+    print(VERDE("[ok] Transcrição anonimizada no seu computador. Os originais ficaram em privado/ (nunca anexe)."))
     instruir(p)
 
 
@@ -268,30 +209,27 @@ def rodar_passo(p, args):
     saida = r.stdout + r.stderr
     # mostra só o resultado da conferência; as instruções de "próximo passo" quem dá é o demo.py
     for linha in saida.splitlines():
-        if linha.startswith((">>> PRÓXIMO", ">>> CHECKPOINT", ">>> PRONTO", "!!!")):
+        if linha.startswith((">>> PRÓXIMO", ">>> PRONTO", "!!!", ">>> PRIVACIDADE")):
             break
-        if "passo.py" in linha or not linha.strip() or linha.startswith("Não achei os dois"):
+        if "passo.py" in linha or not linha.strip():
             continue
-        linha = linha.replace("**", "")
         if linha.startswith("Resolvedor") and ("OK: 0 " in linha or "não resolvidas" in linha):
-            continue  # 0 = etapa sem citações novas; "não resolvidas" = o ❌ logo abaixo já mostra os trechos
-        if linha.startswith("Pontos-chave: OK: recorte"):
-            linha = re.sub(r"Pontos-chave: OK: recorte com (\d+) de (\d+) blocos \((\d+%) do texto\); (\d+) .*",
-                           r"✂️  Recorte-chave: \1 de \2 falas (\3 do texto); \4 ponto(s)-chave sem citação para a Skill 3 resolver", linha)
-        if linha.startswith(("Resolvedor", "Validador")):
-            linha = re.sub(r"Resolvedor: OK: (\d+) evidências resolvidas.*", r"🔗 \1 citações ligadas a falas reais", linha)
-            linha = re.sub(r"Validador \(([^)]*)\): (Resultado: )?", r"🔎 Conferência (\1): ", linha)
+            continue  # 0 = etapa sem trechos novos; "não resolvidas" = a lista de problemas aparece logo abaixo
+        linha = re.sub(r"Recorte: OK: recorte-chave com (\d+) fala\(s\) citada\(s\) e (\d+) não citada\(s\).*",
+                       r"Recorte-chave para a etapa 2: \1 falas citadas e \2 falas importantes não citadas", linha)
+        linha = re.sub(r"Resolvedor: OK: (\d+) evidências resolvidas.*", r"\1 citações ligadas a falas reais da reunião", linha)
+        linha = re.sub(r"Validador \(([^)]*)\): (Resultado: )?", r"Conferência (\1): ", linha)
+        linha = re.sub(r"Revisão: OK: (\d+) fala\(s\)-chave sem citação, (\d+) termo\(s\) a verificar.*",
+                       r"Revisão do analista: \1 fala(s) importante(s) sem citação e \2 termo(s) a verificar (revisao.md)",
+                       linha)
         print("   " + linha.strip())
     return r.returncode, saida
 
 
 def processar(p, arquivos):
-    etapa, nn = etapa_atual(p)
+    etapa = etapa_atual(p)
     if etapa == "fim":
         instruir(p)
-        return
-    if etapa == "checkpoint":
-        checkpoint(p)
         return
     if etapa == "privacidade":
         privacidade(p)
@@ -306,7 +244,7 @@ def processar(p, arquivos):
     texto = "\n\n".join(textos)
     if not texto.strip():
         raise Parar("A resposta está vazia. Copie (ou baixe) a resposta do Gemini e tente de novo.")
-    if texto.strip() == pedido(etapa, nn):
+    if texto.strip() in PEDIDOS.values():
         raise Parar("O que está copiado é o PEDIDO. Cole no Gemini, depois copie a RESPOSTA dele.")
     if texto.startswith("O script local apontou problemas"):
         raise Parar("O que está copiado é a CORREÇÃO. Cole na mesma conversa do Gemini e pegue a resposta nova.")
@@ -316,7 +254,7 @@ def processar(p, arquivos):
         raise Parar("Essa resposta já foi processada. Pegue a resposta nova do Gemini.")
     ultimo.write_text(marca)
 
-    # resposta em pedaços: guarda e espera o resto
+    # resposta em pedaços (o Gemini escreveu CONTINUA): guarda e espera o resto
     pedacos = p / "pedacos"
     pedacos.mkdir(exist_ok=True)
     for t in textos:
@@ -324,24 +262,19 @@ def processar(p, arquivos):
     todos = sorted(str(x) for x in pedacos.iterdir())
     ultima_linha = (texto.strip().splitlines() or [""])[-1].strip().strip("*`")
     if ultima_linha == "CONTINUA":
-        print(AMARELO(f"⏸  Pedaço {len(todos)} guardado (o Gemini escreveu CONTINUA)."))
+        print(AMARELO(f"[..] Pedaço {len(todos)} guardado (o Gemini escreveu CONTINUA)."))
         print("   No Gemini, mande \"continue\" e pegue a próxima parte da resposta.")
         return
 
     nomes = ", ".join(a.name for a in arquivos) if arquivos else "resposta copiada"
-    print(f"\n📥 {NOMES[etapa]}{f' parte {nn}' if nn else ''}: recebi {nomes}. Conferindo...")
-    cod, saida = rodar_passo(p, [etapa] + ([nn] if nn else []) + todos)
-
-    if "Não achei os dois arquivos" in saida:  # etapa 1: transcrição num arquivo e relatório em outro
-        print(AMARELO("⏸  Falta o outro arquivo da resposta (a etapa 1 tem transcrição + relatório)."))
-        print("   " + ("Baixe o outro arquivo." if AO_VIVO else "Pegue o outro e rode python demo.py com ele."))
-        return
+    print(f"\n{NOMES[etapa]}: recebi {nomes}. Conferindo...")
+    cod, saida = rodar_passo(p, [str(etapa)] + todos)
     shutil.rmtree(pedacos)
 
     if "!!! Deu erro" in saida:
         problemas = [l for l in (p / "correcao.txt").read_text(encoding="utf-8").splitlines()
-                     if l.startswith(("- ", "| ERRO"))]
-        print(VERMELHO(NEGRITO("❌ A conferência reprovou:")))
+                     if l.startswith(("- ", "| ERRO", "Faltou", "O JSON", "Não achei"))]
+        print(VERMELHO(NEGRITO("[ERRO] A conferência reprovou:")))
         for l in problemas[:8]:
             print(VERMELHO("   " + l))
         if len(problemas) > 8:
@@ -351,8 +284,30 @@ def processar(p, arquivos):
         return
     if cod != 0:
         raise Parar("O passo.py falhou (veja a mensagem acima).")
-    print(VERDE("✔ Passou na conferência."))
+    print(VERDE("[ok] Passou na conferência."))
     instruir(p)
+
+
+def gravada(p):
+    """Plano B da demonstração: resposta real do Gemini gravada para a reunião de exemplo."""
+    if not (p / ".exemplo").exists():
+        raise Parar("As respostas gravadas são só da reunião de exemplo (python demo.py exemplo).")
+    etapa = etapa_atual(p)
+    if etapa == 3:
+        raise Parar("Não há resposta gravada da revisão (ela é opcional). Rode-a no Gemini ou mostre o documento sem ela.")
+    if etapa not in (1, 2):
+        raise Parar("Não há resposta gravada para esta etapa." if etapa != "fim" else "A análise já terminou.")
+    print(AMARELO(f"[gravada] Usando a resposta gravada da etapa {etapa} (demo/gravadas/etapa-{etapa}.txt)."))
+    processar(p, [DEMO / "gravadas" / f"etapa-{etapa}.txt"])
+
+
+def revisao(p):
+    if etapa_atual(p) != "fim":
+        raise Parar("A revisão é feita sobre o documento pronto: termine as etapas 1 e 2 antes.")
+    cod, _ = rodar_passo(p, ["revisao"])
+    if cod != 0:
+        raise Parar("Não consegui preparar a revisão (veja acima).")
+    return p
 
 
 # ------------------------------------------------------------------ modo ao vivo
@@ -376,41 +331,40 @@ def ao_vivo(p):
     visto = foto(downloads)  # o que já estava lá antes não conta
     instruir(p)
     print(CINZA(f"\n   (acompanhando {downloads} · Enter = usar a resposta copiada · Ctrl+C = sair)"))
-    checkpoint_aberto = False
+    privacidade_aberta = False
+    vista = etapa_atual(p)
     while True:
-        etapa, _ = etapa_atual(p)
+        etapa = etapa_atual(p)
+        if etapa != vista:  # avançou por fora (ex.: "python demo.py gravada" em outro terminal)
+            instruir(p, abrir_pasta=False)
+            vista = etapa
         if etapa == "fim":
             docx = p / "levantamento-requisitos.docx"
             abrir(docx if docx.exists() else p / "levantamento-requisitos.md")
             return
-        if etapa in ("checkpoint", "privacidade") and checkpoint_aberto != etapa:
-            if etapa == "privacidade":
-                abrir(p / "participantes.md")
-                abrir(p / "sigilosos.txt")
-            else:
-                abrir(p / "transcricao-preparada.md")
-                if not (p / "sigilosos.txt").exists():
-                    abrir(p / "participantes.md")
-            checkpoint_aberto = etapa
+        if etapa == "privacidade" and not privacidade_aberta:
+            abrir(p / "participantes.md")
+            abrir(p / "sigilosos.txt")
+            privacidade_aberta = True
 
         tecla = esperar_enter(1.0)
         if tecla is None:  # entrada fechada
             return
         if tecla:
             try:
-                processar(p, [])  # no checkpoint confere as edições; nas outras etapas usa o que está copiado
+                processar(p, [])  # na privacidade confere o preenchimento; nas etapas usa o que está copiado
             except Parar as e:
-                print(AMARELO(f"⚠  {e}"))
-            visto = foto(downloads)
+                print(AMARELO(f"[!] {e}"))
+            visto, vista = foto(downloads), etapa_atual(p)
             continue
-        if etapa in ("checkpoint", "privacidade"):
+        if etapa == "privacidade":
             continue
 
         agora = foto(downloads)
         novos = [f for f, (m, s) in agora.items()
                  if visto.get(f) != (m, s) and s > 0 and f.suffix.lower() in EXTENSOES]
         if not novos:
-            visto = {f: v for f, v in agora.items()}
+            visto = dict(agora)
             continue
         time.sleep(0.8)  # espera o navegador terminar de gravar
         depois = foto(downloads)
@@ -419,8 +373,8 @@ def ao_vivo(p):
         try:
             processar(p, sorted(novos, key=lambda f: agora[f][0]))
         except Parar as e:
-            print(AMARELO(f"⚠  {e}"))
-        visto = foto(downloads)
+            print(AMARELO(f"[!] {e}"))
+        visto, vista = foto(downloads), etapa_atual(p)
 
 
 # ------------------------------------------------------------------ entrada
@@ -433,8 +387,14 @@ def main():
             print(__doc__)
         elif args and args[0] == "nova":
             ao_vivo(nova(args[1:]))
+        elif args and args[0] == "exemplo":
+            ao_vivo(nova([str(DEMO / "reuniao-exemplo.txt"), "--nome", "Painel de Ruptura de Estoque"], exemplo=True))
         elif args and args[0] == "onde":
             instruir(pasta_atual())
+        elif args and args[0] == "revisao":
+            ao_vivo(revisao(pasta_atual()))
+        elif args and args[0] == "gravada":
+            gravada(pasta_atual())
         elif args:
             processar(pasta_atual(), args)
         else:

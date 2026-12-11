@@ -1,36 +1,38 @@
 #!/usr/bin/env python3
 """
-passo.py — faz a ponte entre as habilidades do Gemini e os scripts locais do fluxo de requisitos.
+passo.py — faz a ponte entre as habilidades do Gemini e os scripts locais (fluxo de etapas separadas).
 
-Você roda cada etapa na habilidade do Gemini e cola a resposta aqui. O passo.py:
-  1. salva a resposta (o texto bruto fica em respostas/ para histórico);
-  2. tira os arquivos dos blocos de código (linha "ARQUIVO: nome" + bloco);
-  3. roda o resolvedor (troca {{trecho}} por [T-XXX] [HH:MM:SS]) e o validador;
-  4. se der erro: grava correcao.txt (e copia para a área de transferência)
-     com a mensagem pronta para colar de volta na mesma conversa;
-  5. se der certo: monta enviar/<etapa>/ com os arquivos para anexar na próxima habilidade.
+Cada etapa é uma habilidade própria, numa conversa NOVA do Gemini:
+  etapa 1  requisitos-1-extracao      lê a reunião inteira: contexto, objetivo, requisitos e pendências
+  etapa 2  requisitos-2-consolidacao  lê o extracao.json e o recorte-chave (não a reunião inteira):
+                                      critérios de aceite, escopo, cobertura e falas importantes que ficaram de fora
+  etapa 3  requisitos-3-revisao       opcional: revisão independente; lê a reunião e o requisitos.json e só aponta
+Depois de cada etapa, este script:
+  1. guarda a resposta bruta em respostas/;
+  2. separa os blocos de código JSON (aceita a resposta dividida em vários blocos ou com CONTINUA) e junta;
+  3. roda o resolvedor (troca {"trecho": ...} por ID e horário da fala) e o validador no conjunto até aqui;
+  4. se der erro: grava correcao.txt (e copia) com a mensagem para colar NA MESMA conversa;
+  5. se passar: prepara a pasta enviar/ da etapa seguinte; depois da etapa 2 monta o documento (Markdown e Word);
+     depois da etapa 3, monta de novo com o Anexo E (apontamentos da revisão).
 
-Comandos (a resposta pode ser um arquivo ou "-" para ler da entrada padrão, ex.: wl-paste | python passo.py 2 -):
-  python gemini/passo.py 0 TRANSCRICAO [--nome "Nome da reunião"]   Etapa 0 (script): gera blocos e partes
+Comandos (a resposta pode ser arquivo ou "-" para ler da entrada padrão):
+  python gemini/passo.py 0 TRANSCRICAO [--nome "Nome da reunião"]   script: numera as falas e tira só ruído certo
   python gemini/passo.py anonimizar                                  depois de preencher participantes.md e sigilosos.txt
-  python gemini/passo.py 1 NN RESPOSTA...                           Skill 1, uma parte por vez
-  python gemini/passo.py checkpoint                                  depois de o analista revisar as marcas [VERIFICAR]
-  python gemini/passo.py 2 RESPOSTA...                              Skill 2, reunião inteira (padrão)
-  python gemini/passo.py 2 NN RESPOSTA... / 2.5 RESPOSTA...         reunião longa: Skill 2 por parte e Skill 2.5
-  python gemini/passo.py 3 RESPOSTA...                              Skill 3 (recebe o recorte-chave.md)
-  python gemini/passo.py 4 RESPOSTA...                              Skill 4 + validação final da cadeia
+  python gemini/passo.py 1 RESPOSTA...                              etapa 1 (extração)
+  python gemini/passo.py 2 RESPOSTA...                              etapa 2 (consolidação) e documento
+  python gemini/passo.py revisao                                     prepara os anexos da etapa 3 (opcional)
+  python gemini/passo.py 3 RESPOSTA...                              etapa 3 (revisão) e documento com o Anexo E
+  python gemini/passo.py documento                                   remonta o documento a partir das etapas aprovadas
   python gemini/passo.py status                                      o que já foi feito e o que falta
 
 Privacidade: nada vai para o Gemini antes do "anonimizar" (nomes viram papéis, termos sigilosos viram <MARCADOR>).
 Os originais ficam em privado/ (nunca anexe). No fim sai também o documento com os termos reais (-nomes-reais).
-Reunião de até ~2h: extração numa conversa só; mais longa: por parte + reconciliação (decidido na Etapa 0).
-
-Se a resposta veio em pedaços (o Gemini escreveu CONTINUA), passe todos: python passo.py 3 r1.txt r2.txt
 Opção --pasta (padrão: ./execucao-gemini). Coloque o roteiro como roteiro.md (ou .txt/.docx/.pdf) dentro da pasta.
 Sem dependências externas.
 """
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -39,110 +41,58 @@ from datetime import datetime
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-PREPARAR = RAIZ / "preparar_blocos.py"
-RESOLVER = RAIZ / "resolver_evidencias.py"
-VALIDAR = RAIZ / "validar_rastreabilidade.py"
 sys.path.insert(0, str(RAIZ))
 import sistema  # noqa: E402  (área de transferência e terminal, Windows ou Linux)
+
+PREPARAR = RAIZ / "preparar_transcricao.py"
+RESOLVER = RAIZ / "resolver_evidencias.py"
+VALIDAR = RAIZ / "validar_rastreabilidade.py"
 ANONIMIZAR = RAIZ / "anonimizar.py"
 PONTOS = RAIZ / "buscar_pontos_chave.py"
-LIMITE_UNICA_SEG = 2 * 3600 + 5 * 60  # até ~2h: extração da reunião inteira numa conversa
+DOCUMENTO = RAIZ / "gerar_documento.py"
+EXPORTAR = RAIZ / "exportar_docx.py"
+LIMITE_TESTADO_SEG = 2 * 3600  # acima disso o fluxo funciona, mas não foi medido contra gabarito
 
+# etapa: (nome, habilidade, listas obrigatórias, arquivo aprovado, o que a IA lê para achar os trechos)
+ETAPAS = {
+    1: ("extração", "requisitos-1-extracao", ["contexto", "requisitos", "pendencias"], "etapa-1.json",
+        "transcricao.md"),
+    2: ("consolidação", "requisitos-2-consolidacao", ["criterios_aceite", "escopo", "cobertura_roteiro"],
+        "etapa-2.json", "recorte-chave.md"),
+    3: ("revisão independente", "requisitos-3-revisao", ["apontamentos"], "etapa-3.json", "transcricao.md"),
+}
 RE_FENCE = re.compile(r"^(`{3,})[^\n]*\n(.*?)^\1[ \t]*$", re.M | re.S)
-RE_ARQUIVO = re.compile(r"ARQUIVO:\s*\**`?([\w.\-]+)`?\**", re.I)
-RE_LINHA_T = re.compile(r"^\[(T-\d{3,4})\]")
 
 MSG_CORRECAO = (
-    "O script local apontou problemas no arquivo que você entregou. Corrija SOMENTE os itens abaixo, "
-    "copiando os trechos literalmente da transcrição anexada, e devolva o ARQUIVO COMPLETO no mesmo formato "
-    "(linha ARQUIVO: + bloco de código). Não resuma nem omita o que já estava certo.\n\n"
+    "O script local apontou problemas na etapa {n}. Corrija SOMENTE os itens abaixo, copiando os trechos "
+    "literalmente do {fonte} anexado, e devolva o JSON COMPLETO da etapa {n} no mesmo formato "
+    "(linha ARQUIVO: etapa-{n}.json + bloco de código). Não resuma nem omita o que já estava certo.\n\n"
 )
-
-
-# ------------------------------------------------------------------ utilidades
 
 
 class Fluxo:
     def __init__(self, pasta: Path):
         self.p = pasta
         self.saida = pasta / "saida"
-        self.partes = self.saida / "partes"
-
-    def n_partes(self):
-        return len(list(self.partes.glob("parte-*.md")))
-
-    def intervalo(self, nn):
-        txt = (self.partes / f"parte-{nn}.md").read_text(encoding="utf-8")
-        m = re.search(r"Blocos:\s*\d+\s*\((T-\d+)\s*a\s*(T-\d+)\)", txt)
-        return m.group(1), m.group(2)
-
-    def modo(self):
-        """'unica' (extração da reunião inteira) ou 'partes' (por parte + 2.5). Análises antigas: 'partes'."""
-        arq = self.p / "modo.txt"
-        return arq.read_text(encoding="utf-8").strip() if arq.exists() else "partes"
 
     def roteiro(self):
         return sorted(self.p.glob("roteiro.*")) + sorted(self.p.glob("glossario.*"))
 
-    def enviar(self, nome, arquivos, nota=""):
-        destino = self.p / "enviar" / nome
+    def ok(self, n):
+        return (self.p / ETAPAS[n][3]).exists()
+
+    def enviar(self, n, arquivos):
+        destino = self.p / "enviar"
         if destino.exists():
             shutil.rmtree(destino)
         destino.mkdir(parents=True)
         for a in arquivos:
             shutil.copy(a, destino / a.name)
-        habilidade = (nota or nome).split(" (")[0]
-        print(f"\n>>> PRÓXIMO: conversa nova no Gemini, chamando @{habilidade} no pedido, e anexe os arquivos de:\n    {destino}")
+        print(f"\n>>> PRÓXIMO: etapa {n} ({ETAPAS[n][0]}), conversa NOVA no Gemini, com @{ETAPAS[n][1]} no pedido, "
+              f"anexando os arquivos de:\n    {destino}")
         for a in sorted(destino.iterdir()):
             print(f"      - {a.name}")
-        if not self.roteiro() and nome.startswith("etapa-2"):
-            print("    (sem roteiro.* na pasta: a cobertura P1–P10 fica por eixos temáticos)")
-
-
-def num(nn: str) -> str:
-    return f"{int(nn):02d}"
-
-
-def ler_respostas(caminhos, f: Fluxo, etapa):
-    textos = []
-    for c in caminhos:
-        textos.append(sys.stdin.read() if c == "-" else Path(c).read_text(encoding="utf-8"))
-    pasta = f.p / "respostas"
-    pasta.mkdir(parents=True, exist_ok=True)
-    marca = datetime.now().strftime("%Y%m%d-%H%M%S")
-    (pasta / f"etapa-{etapa}-{marca}.txt").write_text("\n\n=====\n\n".join(textos), encoding="utf-8")
-    return textos
-
-
-def extrair_arquivos(textos):
-    """Devolve lista [(nome ou None, conteúdo)] juntando continuações (CONTINUA) do mesmo arquivo."""
-    arquivos = []
-    for texto in textos:
-        blocos = list(RE_FENCE.finditer(texto))
-        if not blocos:  # copiou sem as cercas ```: usa o texto inteiro
-            limpo = "\n".join(l for l in texto.splitlines()
-                              if not RE_ARQUIVO.search(l) and l.strip() != "CONTINUA")
-            arquivos.append((None, limpo.strip()))
-            continue
-        fim_anterior = 0
-        for m in blocos:
-            antes = texto[fim_anterior:m.start()]
-            nomes = RE_ARQUIVO.findall(antes)
-            arquivos.append((nomes[-1] if nomes else None, m.group(2).rstrip()))
-            fim_anterior = m.end()
-    # junta continuação (CONTINUA): o Gemini repete a mesma linha ARQUIVO no bloco seguinte
-    juntos = []
-    for nome, cont in arquivos:
-        if juntos and nome is not None and nome == juntos[-1][0]:
-            juntos[-1] = (nome, juntos[-1][1] + "\n" + cont)
-        else:
-            juntos.append((nome, cont))
-    return juntos
-
-
-def unico(arquivos):
-    """Etapas com um arquivo só: junta tudo o que veio (inclusive continuações)."""
-    return "\n".join(c for _, c in arquivos).strip() + "\n"
+        print(f"    Depois: python gemini/passo.py {n} resposta.txt")
 
 
 def rodar(cmd, cwd):
@@ -151,50 +101,116 @@ def rodar(cmd, cwd):
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
-def correcao(f: Fluxo, relatorio: str):
-    texto = MSG_CORRECAO + relatorio.strip() + "\n"
+def para_seg(h):
+    n = [int(x) for x in h.split(":")] if h else []
+    return n[0] * 3600 + n[1] * 60 + n[2] if len(n) == 3 else None
+
+
+# ------------------------------------------------------------------ respostas da IA
+
+
+def ler_respostas(caminhos, f: Fluxo, rotulo):
+    textos = [sys.stdin.read() if c == "-" else Path(c).read_text(encoding="utf-8") for c in caminhos]
+    pasta = f.p / "respostas"
+    pasta.mkdir(parents=True, exist_ok=True)
+    marca = datetime.now().strftime("%Y%m%d-%H%M%S")
+    (pasta / f"{rotulo}-{marca}.txt").write_text("\n\n=====\n\n".join(textos), encoding="utf-8")
+    return textos
+
+
+def blocos_json(textos):
+    """Devolve (lista de dicts, erro). Cada bloco de código deve ser um JSON completo; se um bloco foi cortado no
+    meio (CONTINUA), tenta juntá-lo com o seguinte."""
+    crus = []
+    for t in textos:
+        fechados = list(RE_FENCE.finditer(t))
+        achados = [m.group(2) for m in fechados]
+        resto = t[fechados[-1].end():] if fechados else t
+        aberto = re.search(r"^`{3,}[^\n]*\n(.*)\Z", resto, re.M | re.S)
+        if aberto:  # último bloco sem a cerca de fechamento: resposta cortada (ou continua no próximo pedaço)
+            achados.append(aberto.group(1))
+        elif not fechados:  # copiou sem as cercas ```
+            ini, fim = t.find("{"), t.rfind("}")
+            achados = [t[ini:fim + 1]] if ini >= 0 and fim > ini else []
+        crus += [a for a in achados if a.strip()]
+    if not crus:
+        return [], "Não achei nenhum JSON na resposta. Confira se copiou ou baixou a resposta inteira."
+    dicts, pendente = [], ""
+    for c in crus:
+        pendente += c
+        try:
+            d = json.loads(pendente)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(d, dict):
+            return [], "O JSON da resposta não é um objeto { ... }."
+        dicts.append(d)
+        pendente = ""
+    if pendente:
+        try:
+            json.loads(pendente)
+        except json.JSONDecodeError as e:
+            return [], (f"O JSON está incompleto ou inválido ({e.msg}, linha {e.lineno}). Provavelmente a resposta foi "
+                        "cortada. Devolva o JSON da etapa dividido em vários blocos de código, cada um completo e válido.")
+    return dicts, None
+
+
+def juntar(dicts):
+    """Listas se somam (requisitos de um bloco + do outro); o resto vale o primeiro que apareceu."""
+    out = {}
+    for d in dicts:
+        for k, v in d.items():
+            if isinstance(v, list):
+                out.setdefault(k, [])
+                out[k] += v
+            elif k not in out or out[k] in (None, "", {}):
+                out[k] = v
+    return out
+
+
+def correcao(f: Fluxo, n, relatorio: str):
+    texto = MSG_CORRECAO.format(n=n, fonte=ETAPAS[n][4]) + relatorio.strip() + "\n"
     (f.p / "correcao.txt").write_text(texto, encoding="utf-8")
     copiou = " (já copiada para a área de transferência)" if sistema.copiar(texto) else ""
     print(f"\n!!! Deu erro. Cole na MESMA conversa do Gemini a mensagem de {f.p / 'correcao.txt'}{copiou}.")
     print("    Depois rode este mesmo comando de novo com a nova resposta.")
 
 
-def descartar(f: Fluxo, *arquivos):
-    """Tira da pasta um arquivo reprovado na validação: senão ele conta como etapa pronta."""
-    d = f.p / "rascunhos" / "com-erro"
-    d.mkdir(parents=True, exist_ok=True)
-    for a in arquivos:
-        if a.exists():
-            shutil.move(str(a), str(d / a.name))
-
-
 def so_erros(relatorio_validador: str):
     linhas = [l for l in relatorio_validador.splitlines() if l.startswith("| ERRO")]
-    return "# Validação de rastreabilidade (só os erros)\n| Nível | Arquivo | Linha | Problema |\n|---|---|---|---|\n" + "\n".join(linhas)
+    return "# Validação de rastreabilidade (só os erros)\n| Nível | Arquivo | Linha | Problema |\n|---|---|---|---|\n" \
+        + "\n".join(linhas)
 
 
-def validar(f: Fluxo, args, rotulo):
-    # com a preparada, passa também o relatório: assim os blocos removidos na Etapa 1 são conferidos, não viram aviso
-    if "--preparada" in args and "--relatorio-preparacao" not in args and (f.p / "relatorio-preparacao.md").exists():
-        args = ["--relatorio-preparacao", "relatorio-preparacao.md"] + args
-    cod, out = rodar([VALIDAR, "--base", "saida/blocos.json"] + args, f.p)
+def validar(f: Fluxo, arquivos, rotulo, extra=()):
+    cod, out = rodar([VALIDAR, "--base", "saida/falas.json", "--preparada", "saida/transcricao.md",
+                      "--relatorio-preparacao", "saida/limpeza.md"] + list(arquivos) + list(extra), f.p)
     resumo = re.search(r"Resultado: .*", out)
-    print(f"Validador ({rotulo}): {resumo.group(0) if resumo else out[-300:]}")
-    avisos = [l for l in out.splitlines() if l.startswith("| AVISO")]
-    if avisos:
-        print(f"  {len(avisos)} aviso(s), ex.: {avisos[0][:160]}")
+    print(f"Validador ({rotulo}): {resumo.group(0).replace('**', '') if resumo else out[-300:]}")
     return cod, out
 
 
-def resolver(f: Fluxo, rascunho: Path, final: Path, extra=()):
-    rel = f.p / "correcao-resolvedor.md"
-    cod, out = rodar([RESOLVER, rascunho, "--base", "transcricao-preparada.md", "--saida", final,
-                      "--saida-relatorio", rel] + list(extra), f.p)
-    print(f"Resolvedor: {out.splitlines()[0] if out else ''}")
-    if cod != 0:
-        correcao(f, out)
-        return False
-    return True
+def mostrar_avisos(relatorio_validador: str):
+    """Avisos que o analista precisa ver (não bloqueiam): requisito em aberto sem pendência ligada."""
+    avisos = [l.split("|")[4].strip() for l in relatorio_validador.splitlines()
+              if l.startswith("| AVISO") and "nenhuma pendência aponta" in l]
+    if avisos:
+        print(f"    Aviso: {len(avisos)} requisito(s) em aberto sem pendência ligada (entram no Anexo A):")
+        for av in avisos[:6]:
+            print(f"      - {av.split(' e nenhuma')[0]}")
+
+
+def conjunto(f: Fluxo, ate):
+    """Junta as etapas aprovadas até 'ate'. Os apontamentos da revisão entram como apontamentos_revisao."""
+    d = juntar([json.loads((f.p / ETAPAS[n][3]).read_text(encoding="utf-8")) for n in (1, 2)
+                if n <= ate and f.ok(n)])
+    if ate >= 3 and f.ok(3):
+        rev = json.loads((f.p / ETAPAS[3][3]).read_text(encoding="utf-8"))
+        d["apontamentos_revisao"] = rev.get("apontamentos", [])
+    d.pop("etapa", None)
+    d.pop("apontamentos", None)
+    d["reuniao"] = json.loads((f.saida / "falas.json").read_text(encoding="utf-8"))["reuniao"]
+    return d
 
 
 # ------------------------------------------------------------------ etapas
@@ -210,25 +226,17 @@ def etapa0(f: Fluxo, a):
     if cod != 0:
         sys.exit(1)
     shutil.copy(f.saida / "participantes.md", f.p / "participantes.md")
-    import json
-    blocos = json.loads((f.saida / "blocos.json").read_text(encoding="utf-8"))["blocos"]
-    seg = [s for s in (para_seg(b["inicio"]) for b in blocos) if s is not None]
-    modo = "unica" if (not seg or seg[-1] <= LIMITE_UNICA_SEG) else "partes"
-    (f.p / "modo.txt").write_text(modo + "\n", encoding="utf-8")
+    falas = json.loads((f.saida / "falas.json").read_text(encoding="utf-8"))["falas"]
+    seg = [s for s in (para_seg(b["inicio"]) for b in falas) if s is not None]
+    if seg and seg[-1] > LIMITE_TESTADO_SEG:
+        print(f"AVISO: reunião com mais de 2h ({falas[-1]['inicio']}). O fluxo roda igual (a IA lê tudo de uma vez), "
+              "mas só foi medido contra gabarito em reuniões de até 1h30: revise com mais cuidado.")
     cod, out = rodar([ANONIMIZAR, f.p, "--sugerir"], f.p)
     print(out)
-    print(f"Extração: {'reunião inteira numa conversa' if modo == 'unica' else 'por parte + reconciliação (reunião longa)'}.")
-    print(f"\n>>> CHECKPOINT DE PRIVACIDADE (antes de qualquer envio ao Gemini), na pasta {f.p}:")
+    print(f"\n>>> PRIVACIDADE (antes de qualquer envio ao Gemini), na pasta {f.p}:")
     print("    1. participantes.md: troque cada 'A confirmar' pelo papel/área da pessoa (ex.: Diretor Comercial (Empresa X))")
     print("    2. sigilosos.txt: tire o '# ' dos termos sigilosos (empresas, clientes, pessoas de fora) ou acrescente outros")
     print("    Depois: python gemini/passo.py anonimizar")
-
-
-def para_seg(h):
-    if not h:
-        return None
-    n = [int(x) for x in h.split(":")]
-    return n[0] * 3600 + n[1] * 60 + n[2] if len(n) == 3 else None
 
 
 def anonimizar(f: Fluxo, a):
@@ -236,266 +244,151 @@ def anonimizar(f: Fluxo, a):
     print(out)
     if cod != 0:
         sys.exit(1)
-    f.enviar("etapa-1", sorted(f.partes.glob("parte-*.md")) + f.roteiro(), "requisitos-1-preparacao")
-    print("    Mande UMA parte por mensagem. Para cada resposta: python gemini/passo.py 1 NN resposta.txt")
+    shutil.copy(f.saida / "transcricao.md", f.p / "transcricao.md")
+    f.enviar(1, [f.p / "transcricao.md", f.p / "participantes.md"] + f.roteiro())
 
 
-def etapa1(f: Fluxo, a):
-    nn = num(a.args[0])
-    arqs = extrair_arquivos(ler_respostas(a.args[1:], f, f"1-parte{nn}"))
-    prep = rel = None
-    for nome, cont in arqs:
-        e_rel = (nome and "relatorio" in nome.lower()) or "Relatório de preparação" in cont[:300] \
-            or "## Trechos removidos" in cont
-        if e_rel:
-            rel = (rel + "\n" + cont) if rel else cont
-        elif sum(1 for l in cont.splitlines() if RE_LINHA_T.match(l)):
-            prep = (prep + "\n" + cont) if prep else cont
-    if not prep or not rel:
-        sys.exit("Não achei os dois arquivos (preparada e relatório) na resposta. Confira se colou a resposta inteira.")
-    d = f.p / "skill1"
-    d.mkdir(exist_ok=True)
-    (d / f"preparada-parte-{nn}.md").write_text(prep + "\n", encoding="utf-8")
-    (d / f"relatorio-parte-{nn}.md").write_text(rel + "\n", encoding="utf-8")
-    cod, out = rodar([VALIDAR, "--base", f"saida/partes/parte-{nn}.md", "--preparada", f"skill1/preparada-parte-{nn}.md",
-                      "--relatorio-preparacao", f"skill1/relatorio-parte-{nn}.md"], f.p)
-    # A base aqui é só a parte; o relatório pode citar com razão um bloco de outra parte
-    # (ex.: "papel informado em T-012"). Isso não é erro se o ID existe na reunião inteira.
-    import json
-    todos = {b["id"] for b in json.loads((f.saida / "blocos.json").read_text(encoding="utf-8"))["blocos"]}
-    erros = [l for l in out.splitlines() if l.startswith("| ERRO")]
-    falsos = [l for l in erros if (m := re.search(r"(T-\d+) citado não existe na transcrição base", l))
-              and f"relatorio-parte-{nn}" in l and m.group(1) in todos]
-    reais = [l for l in erros if l not in falsos]
-    print(f"Validador (parte {nn}): {len(reais)} erro(s)"
-          + (f" ({len(falsos)} citação(ões) a blocos de outras partes, que existem: ok)" if falsos else "")
-          + f", {sum(1 for l in out.splitlines() if l.startswith('| AVISO'))} aviso(s)")
-    # negação ou número a menos não é erro (pode ser gaguejo), mas o analista precisa ver
-    for l in out.splitlines():
-        if l.startswith("| AVISO") and ("negação" in l or "número" in l):
-            print("  ATENÇÃO: " + l.split("|")[-2].strip())
-    if reais:
-        correcao(f, "\n".join(so_erros(out).splitlines()[:3] + reais))
-        descartar(f, d / f"preparada-parte-{nn}.md", d / f"relatorio-parte-{nn}.md")
+def preparar_etapa2(f: Fluxo):
+    """Recorte-chave + extração aprovada: é o que a consolidação recebe (não a reunião inteira)."""
+    cod, out = rodar([PONTOS, "--transcricao", "saida/transcricao.md", "--json", ETAPAS[1][3],
+                      "--recorte", "recorte-chave.md"], f.p)
+    print(f"Recorte: {out}")
+    shutil.copy(f.p / ETAPAS[1][3], f.p / "extracao.json")
+    f.enviar(2, [f.p / "extracao.json", f.p / "recorte-chave.md", f.p / "participantes.md"] + f.roteiro())
+
+
+def preparar_revisao(f: Fluxo, a=None):
+    if not (f.p / "requisitos.json").exists():
+        sys.exit("A revisão é feita sobre o documento pronto: termine as etapas 1 e 2 antes.")
+    (f.p / ".revisao").write_text("ok\n", encoding="utf-8")
+    f.enviar(3, [f.p / "transcricao.md", f.p / "requisitos.json", f.p / "participantes.md"])
+
+
+def etapa(f: Fluxo, n, a):
+    nome, _, chaves, arquivo, _ = ETAPAS[n]
+    for anterior in range(1, min(n, 3)):
+        if not f.ok(anterior):
+            sys.exit(f"A etapa {anterior} ainda não passou na conferência. Termine-a antes da etapa {n}.")
+    if n == 3 and not (f.p / "requisitos.json").exists():
+        sys.exit("A revisão é feita sobre o documento pronto: termine as etapas 1 e 2 antes.")
+    dicts, erro = blocos_json(ler_respostas(a.args, f, f"etapa-{n}"))
+    if erro:
+        correcao(f, n, erro)
         return
-    feitas = sorted(d.glob("preparada-parte-*.md"))
-    print(f"Parte {nn} OK. Partes prontas: {len(feitas)} de {f.n_partes()}.")
-    if len(feitas) < f.n_partes():
+    d = juntar(dicts)
+    faltam = [k for k in chaves if not isinstance(d.get(k), list)]
+    if n == 1:
+        if not isinstance(d.get("objetivo"), dict):
+            faltam.append("objetivo (objeto com levantamento e entrega)")
+        if not isinstance(d.get("demanda_de_dados"), bool):
+            faltam.append("demanda_de_dados (true ou false)")
+    if faltam:
+        outra = d.get("etapa")
+        dica = f" A resposta parece ser da etapa {outra}." if outra and outra != n else ""
+        correcao(f, n, f"Faltou no JSON da etapa {n}: {', '.join(faltam)}.{dica}")
         return
-    # junta as partes
-    corpo, cab = [], None
-    for p in feitas:
-        linhas = p.read_text(encoding="utf-8").splitlines()
-        if cab is None:
-            cab = [l for l in linhas[:8] if not RE_LINHA_T.match(l) and l.strip() and not l.startswith("Parte:")]
-        corpo += [l for l in linhas if RE_LINHA_T.match(l)]
-    cab = [("# Transcrição preparada" if l.startswith("# ") else l) for l in cab]
-    (f.p / "transcricao-preparada.md").write_text("\n".join(cab) + "\n\n" + "\n\n".join(corpo) + "\n", encoding="utf-8")
-    rels = [r.read_text(encoding="utf-8") for r in sorted(d.glob("relatorio-parte-*.md"))]
-    (f.p / "relatorio-preparacao.md").write_text(
-        "\n\n".join(f"<!-- parte {i:02d} -->\n{r}" for i, r in enumerate(rels, 1)), encoding="utf-8")
-    cod, out = validar(f, ["--preparada", "transcricao-preparada.md", "--relatorio-preparacao", "relatorio-preparacao.md",
-                           "--saida-relatorio", "validacao-skill1.md"], "Skill 1 completa")
-    verif = len(re.findall(r"\[VERIFICAR", (f.p / "transcricao-preparada.md").read_text(encoding="utf-8")))
-    print(f"\n>>> CHECKPOINT DO ANALISTA (~5 min), na pasta {f.p}:")
-    print(f"    1. transcricao-preparada.md: {verif} marca(s) [VERIFICAR: ...] -> troque por [CONFIRMADO: termo]")
-    print("    2. participantes.md: preencha o papel/área de cada pessoa")
-    print("    3. relatorio-preparacao.md: veja se algum bloco removido tinha conteúdo de negócio")
-    print("    Depois: python gemini/passo.py checkpoint")
+    if n == 2 and isinstance(d.get("requisitos"), list):
+        correcao(f, n, "A etapa 2 não altera a extração: devolva só criterios_aceite, escopo, cobertura_roteiro e "
+                       "pendencias (as novas), sem a lista de requisitos.")
+        return
+    (f.p / "rascunhos").mkdir(exist_ok=True)
+    rasc = f.p / "rascunhos" / arquivo
+    rasc.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    cod, out = rodar([RESOLVER, rasc, "--base", "saida/transcricao.md", "--saida", arquivo,
+                      "--saida-relatorio", "correcao-resolvedor.md"], f.p)
+    print(f"Resolvedor: {out.splitlines()[0] if out else ''}")
+    if cod != 0:
+        correcao(f, n, out)
+        return
+    # confere o conjunto até aqui (critério aponta para requisito da extração, apontamento para item existente...)
+    parcial = f.p / "rascunhos" / "conjunto.json"
+    parcial.write_text(json.dumps(conjunto(f, n), ensure_ascii=False, indent=2), encoding="utf-8")
+    cod, out = validar(f, [parcial.relative_to(f.p)], f"etapas 1 a {n}" if n > 1 else "etapa 1")
+    if cod != 0:
+        correcao(f, n, so_erros(out))
+        com_erro = f.p / "rascunhos" / "com-erro"
+        com_erro.mkdir(exist_ok=True)
+        shutil.move(str(f.p / arquivo), str(com_erro / arquivo))  # reprovado não conta como etapa pronta
+        return
+    print(f"Etapa {n} ({nome}) OK.")
+    if n == 1:
+        mostrar_avisos(out)
+    for depois in range(n + 1, 4):  # refez uma etapa: as seguintes foram feitas sobre a versão antiga
+        velho = f.p / ETAPAS[depois][3]
+        if velho.exists():
+            substituidos = f.p / "rascunhos" / "substituidos"
+            substituidos.mkdir(exist_ok=True)
+            shutil.move(str(velho), str(substituidos / velho.name))
+            print(f"    (a etapa {depois} anterior foi para rascunhos/substituidos: faça-a de novo)")
+    if n < 3:
+        (f.p / ".revisao").unlink(missing_ok=True)
+        for velho in ("requisitos.json", "levantamento-requisitos.md", "levantamento-requisitos.docx"):
+            if n < 2 and (f.p / velho).exists():
+                (f.p / velho).unlink()
+    if n == 1:
+        preparar_etapa2(f)
+        return
+    documento(f, a)
 
 
-def checkpoint(f: Fluxo, a):
-    cod, out = validar(f, ["--preparada", "transcricao-preparada.md", "--relatorio-preparacao", "relatorio-preparacao.md"],
-                       "preparada após checkpoint")
+def documento(f: Fluxo, a):
+    if not (f.ok(1) and f.ok(2)):
+        sys.exit("Faltam etapas aprovadas: rode python gemini/passo.py status.")
+    (f.p / "requisitos.json").write_text(json.dumps(conjunto(f, 3), ensure_ascii=False, indent=2) + "\n",
+                                         encoding="utf-8")
+    cod, out = validar(f, ["requisitos.json"], "conjunto final", ["--saida-relatorio", "validacao.md"])
     if cod != 0:
         print(so_erros(out))
-        sys.exit("Corrija a transcricao-preparada.md (a edição do checkpoint quebrou algo) e rode de novo.")
-    pend = "A confirmar" in (f.p / "participantes.md").read_text(encoding="utf-8")
-    if pend:
-        print("ATENÇÃO: participantes.md ainda tem 'A confirmar'. Os responsáveis sairão como 'A definir'.")
-    (f.p / ".checkpoint-ok").write_text("ok\n", encoding="utf-8")
-    if f.modo() == "unica":
-        f.enviar("etapa-2", [f.p / "transcricao-preparada.md", f.p / "relatorio-preparacao.md", f.p / "participantes.md"]
-                 + f.roteiro(), "requisitos-2-extracao")
-        print("    Depois: python gemini/passo.py 2 resposta.txt")
-        return
-    prep = (f.p / "transcricao-preparada.md").read_text(encoding="utf-8").splitlines()
-    cab = [l for l in prep[:6] if l.strip() and not RE_LINHA_T.match(l)]
-    fatias = f.p / "fatias"
-    fatias.mkdir(exist_ok=True)
-    for parte in sorted(f.partes.glob("parte-*.md")):
-        nn = parte.stem.split("-")[1]
-        de, ate = f.intervalo(nn)
-        n = lambda b: int(b.split("-")[1])
-        linhas = [l for l in prep if RE_LINHA_T.match(l) and n(de) <= n(RE_LINHA_T.match(l).group(1)) <= n(ate)]
-        arq = fatias / f"transcricao-preparada-parte-{nn}.md"
-        arq.write_text("\n".join(cab).replace("# Transcrição preparada", f"# Transcrição preparada — parte {nn}")
-                       + f"\nIntervalo: [{de}] a [{ate}]\n\n" + "\n\n".join(linhas) + "\n", encoding="utf-8")
-        f.enviar(f"etapa-2-parte-{nn}", [arq, f.p / "relatorio-preparacao.md", f.p / "participantes.md"] + f.roteiro(),
-                 f"requisitos-2-extracao-partes (parte {nn})")
-    print("\n    Uma conversa nova por parte. Para cada resposta: python gemini/passo.py 2 NN resposta.txt")
-
-
-def etapa2_unica(f: Fluxo, a):
-    texto = unico(extrair_arquivos(ler_respostas(a.args, f, "2")))
-    (f.p / "rascunhos").mkdir(exist_ok=True)
-    rasc = f.p / "rascunhos" / "extracao-reconciliada.md"
-    rasc.write_text(texto, encoding="utf-8")
-    if not resolver(f, rasc.relative_to(f.p), Path("extracao-reconciliada.md")):
-        return
-    cod, out = validar(f, ["--preparada", "transcricao-preparada.md", "extracao-reconciliada.md"], "extração")
-    if cod != 0:
-        correcao(f, so_erros(out))
-        descartar(f, f.p / "extracao-reconciliada.md")
-        return
-    pontos_chave(f)
-
-
-def pontos_chave(f: Fluxo):
-    """Depois da extração: recorte só com as falas citadas + pontos-chave não cobertos (vai para as Skills 3 e 4)."""
-    cod, out = rodar([PONTOS, "--preparada", "transcricao-preparada.md", "--extracao", "extracao-reconciliada.md",
-                      "--saida", "recorte-chave.md"], f.p)
-    print(f"Pontos-chave: {out}")
+        sys.exit("O conjunto final tem erro (veja acima). Corrija a etapa indicada e rode a etapa de novo.")
+    cod, out = rodar([PONTOS, "--transcricao", "saida/transcricao.md", "--json", "requisitos.json",
+                      "--saida", "revisao.md"], f.p)
+    print(f"Revisão: {out}")
+    cod, out = rodar([DOCUMENTO, "requisitos.json", "--saida", "levantamento-requisitos.md",
+                      "--validacao", "validacao.md", "--revisao", "revisao.md",
+                      "--transcricao", "saida/transcricao.md"], f.p)
+    print(out)
     if cod != 0:
         sys.exit(1)
-    f.enviar("etapa-3", [f.p / "extracao-reconciliada.md", f.p / "recorte-chave.md",
-                       f.p / "relatorio-preparacao.md", f.p / "participantes.md"] + f.roteiro(),
-             "requisitos-3-consolidacao")
-    print("    Depois: python gemini/passo.py 3 resposta.txt")
-
-
-def etapa2(f: Fluxo, a):
-    if f.modo() == "unica":
-        return etapa2_unica(f, a)
-    nn = num(a.args[0])
-    texto = unico(extrair_arquivos(ler_respostas(a.args[1:], f, f"2-parte{nn}")))
-    (f.p / "rascunhos").mkdir(exist_ok=True)
-    rasc = f.p / "rascunhos" / f"extracao-parte-{nn}.md"
-    rasc.write_text(texto, encoding="utf-8")
-    if not resolver(f, rasc.relative_to(f.p), Path(f"extracao-parte-{nn}.md"), ["--parte", f"saida/partes/parte-{nn}.md"]):
-        return
-    cod, out = validar(f, ["--preparada", "transcricao-preparada.md", f"extracao-parte-{nn}.md"], f"extração parte {nn}")
+    cod, out = validar(f, ["levantamento-requisitos.md"], "documento")
     if cod != 0:
-        correcao(f, so_erros(out))
-        descartar(f, f.p / f"extracao-parte-{nn}.md")
-        return
-    feitas = sorted(f.p.glob("extracao-parte-*.md"))
-    print(f"Parte {nn} OK. Extrações prontas: {len(feitas)} de {f.n_partes()}.")
-    if len(feitas) == f.n_partes():
-        f.enviar("etapa-2.5", feitas + [f.p / "transcricao-preparada.md", f.p / "relatorio-preparacao.md",
-                                      f.p / "participantes.md"] + f.roteiro(), "requisitos-2-5-reconciliacao")
-        print("    Depois: python gemini/passo.py 2.5 resposta.txt")
-
-
-def etapa25(f: Fluxo, a):
-    texto = unico(extrair_arquivos(ler_respostas(a.args, f, "2.5")))
-    (f.p / "rascunhos").mkdir(exist_ok=True)
-    rasc = f.p / "rascunhos" / "extracao-reconciliada.md"
-    rasc.write_text(texto, encoding="utf-8")
-    if not resolver(f, rasc.relative_to(f.p), Path("extracao-reconciliada.md")):
-        return
-    cod, out = validar(f, ["--preparada", "transcricao-preparada.md",
-                           "--sem-perda", "extracao-parte-*.md=>extracao-reconciliada.md", "extracao-reconciliada.md"],
-                       "reconciliação + sem perda")
-    if cod != 0:
-        correcao(f, so_erros(out))
-        descartar(f, f.p / "extracao-reconciliada.md")
-        return
-    pontos_chave(f)
-
-
-def etapa3(f: Fluxo, a):
-    texto = unico(extrair_arquivos(ler_respostas(a.args, f, "3")))
-    (f.p / "rascunhos").mkdir(exist_ok=True)
-    rasc = f.p / "rascunhos" / "consolidacao.json"
-    rasc.write_text(texto, encoding="utf-8")
-    try:
-        import json
-        json.loads(texto)
-    except Exception as e:
-        correcao(f, f"O JSON entregue é inválido ({e}). Verifique se a resposta foi cortada; "
-                    "se foi, devolva o JSON completo e válido.")
-        return
-    if not resolver(f, rasc.relative_to(f.p), Path("consolidacao.json")):
-        return
-    cod, out = validar(f, ["--preparada", "transcricao-preparada.md", "consolidacao.json"], "consolidação")
-    if cod != 0:
-        correcao(f, so_erros(out))
-        descartar(f, f.p / "consolidacao.json")
-        return
-    recorte = f.p / "recorte-chave.md"
-    if recorte.exists():  # análises antigas não têm recorte
-        cod, out = rodar([PONTOS, "--conferir", "consolidacao.json", "--recorte", "recorte-chave.md"], f.p)
-        print(f"Pontos-chave: {out.splitlines()[0] if cod == 0 else out.splitlines()[1]}")
-        if cod != 0:
-            correcao(f, out)
-            descartar(f, f.p / "consolidacao.json")
-            return
-    f.enviar("etapa-4", [f.p / "consolidacao.json", recorte if recorte.exists() else f.p / "transcricao-preparada.md",
-                       f.p / "participantes.md"], "requisitos-4-documento")
-    print("    Depois: python gemini/passo.py 4 resposta.txt")
-
-
-def etapa4(f: Fluxo, a):
-    if not (f.p / "consolidacao.json").exists():
-        sys.exit("Ainda não há consolidacao.json aprovado: termine a Skill 3 (python gemini/passo.py 3 ...) antes.")
-    texto = unico(extrair_arquivos(ler_respostas(a.args, f, "4")))
-    (f.p / "rascunhos").mkdir(exist_ok=True)
-    rasc = f.p / "rascunhos" / "levantamento-requisitos.md"
-    rasc.write_text(texto, encoding="utf-8")
-    if not resolver(f, rasc.relative_to(f.p), Path("levantamento-requisitos.md")):
-        return
-    sem_perda = (["--sem-perda", "extracao-parte-*.md=>extracao-reconciliada.md"]
-                 if list(f.p.glob("extracao-parte-*.md")) else [])
-    cod, out = validar(f, ["--preparada", "transcricao-preparada.md"] + sem_perda +
-                       ["extracao-reconciliada.md", "consolidacao.json", "levantamento-requisitos.md",
-                        "--saida-relatorio", "validacao.md"], "cadeia completa")
-    if cod != 0:
-        correcao(f, so_erros(out))
-        descartar(f, f.p / "levantamento-requisitos.md")
-        return
-    print(f"\n>>> PRONTO: {f.p / 'levantamento-requisitos.md'}  (validação em validacao.md)")
-    r = subprocess.run([sys.executable, "-X", "utf8", str(RAIZ / "exportar_docx.py"), "levantamento-requisitos.md"],
-                       cwd=f.p, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    print("    " + (r.stdout.strip() if r.returncode == 0 else "Word (.docx) não gerado: " + (r.stderr or r.stdout).strip()))
+        print("    ATENÇÃO: o documento tem referência que não bate com a transcrição; veja:\n" + so_erros(out))
+    print(f"\n>>> PRONTO: {f.p / 'levantamento-requisitos.md'}")
+    cod, out = rodar([EXPORTAR, "levantamento-requisitos.md"], f.p)
+    print("    " + (out if cod == 0 else "Word (.docx) não gerado: " + out))
     if (f.p / "privado" / "mapa.json").exists():  # versão com os termos sigilosos de volta (fica só no computador)
         cod, out = rodar([ANONIMIZAR, f.p, "--restaurar", "levantamento-requisitos.md"], f.p)
         if cod == 0:
-            r = subprocess.run([sys.executable, "-X", "utf8", str(RAIZ / "exportar_docx.py"),
-                                "levantamento-requisitos-nomes-reais.md"],
-                               cwd=f.p, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            cod2, _ = rodar([EXPORTAR, "levantamento-requisitos-nomes-reais.md"], f.p)
             print("    Com os termos reais (não compartilhe fora da empresa): levantamento-requisitos-nomes-reais.md"
-                  + (" e .docx" if r.returncode == 0 else ""))
-    print("    Revise começando pelo Anexo A.")
+                  + (" e .docx" if cod2 == 0 else ""))
+    print("    Revise começando pelo Anexo A e pela revisao.md.")
+    if not f.ok(3):
+        print("    Opcional: revisão independente numa conversa nova: python gemini/passo.py revisao")
 
 
 def status(f: Fluxo, a):
-    itens = [("Etapa 0", f.saida / "blocos.json"), ("Anonimização", f.p / "privado" / "mapa.json"),
-             ("Skill 1 (junta)", f.p / "transcricao-preparada.md"), ("Checkpoint", f.p / ".checkpoint-ok"),
-             ("Skill 2 (extração)", f.p / "extracao-reconciliada.md"), ("Pontos-chave", f.p / "recorte-chave.md"),
-             ("Skill 3", f.p / "consolidacao.json"), ("Skill 4", f.p / "levantamento-requisitos.md")]
+    itens = [("Preparação (script)", f.saida / "falas.json"), ("Privacidade", f.p / "privado" / "mapa.json")]
+    itens += [(f"Etapa {n}: {ETAPAS[n][0]}" + (" (opcional)" if n == 3 else ""), f.p / ETAPAS[n][3]) for n in ETAPAS]
+    itens += [("Documento", f.p / "levantamento-requisitos.md")]
     for rot, c in itens:
         print(f"[{'x' if c.exists() else ' '}] {rot}")
-    if f.partes.exists():
-        print(f"    Skill 1: {len(list((f.p / 'skill1').glob('preparada-parte-*.md')))} de {f.n_partes()} partes; "
-              + ("Skill 2: reunião inteira numa conversa" if f.modo() == "unica" else
-                 f"Skill 2: {len(list(f.p.glob('extracao-parte-*.md')))} de {f.n_partes()} partes"))
 
 
 def main():
     sistema.preparar_terminal()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("etapa", choices=["0", "anonimizar", "1", "checkpoint", "2", "2.5", "3", "4", "status"])
+    ap.add_argument("etapa", choices=["0", "anonimizar", "1", "2", "3", "revisao", "documento", "status"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--pasta", default="execucao-gemini", help="pasta de trabalho (padrão: ./execucao-gemini)")
     ap.add_argument("--nome", help="nome da reunião (etapa 0)")
     a = ap.parse_args()
     f = Fluxo(Path(a.pasta).resolve())
-    minimo = {"0": 1, "1": 2, "2": 1 if f.modo() == "unica" else 2, "2.5": 1, "3": 1, "4": 1}.get(a.etapa, 0)
-    if len(a.args) < minimo:
-        ap.error(f"a etapa {a.etapa} precisa de {minimo} argumento(s); veja o uso no topo do arquivo")
-    {"0": etapa0, "anonimizar": anonimizar, "1": etapa1, "checkpoint": checkpoint, "2": etapa2, "2.5": etapa25,
-     "3": etapa3, "4": etapa4, "status": status}[a.etapa](f, a)
+    if a.etapa in ("0", "1", "2", "3") and not a.args:
+        ap.error(f"a etapa {a.etapa} precisa de um arquivo (ou '-'); veja o uso no topo do arquivo")
+    if a.etapa in ("1", "2", "3"):
+        return etapa(f, int(a.etapa), a)
+    {"0": etapa0, "anonimizar": anonimizar, "revisao": preparar_revisao, "documento": documento,
+     "status": status}[a.etapa](f, a)
 
 
 if __name__ == "__main__":

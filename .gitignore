@@ -2,7 +2,7 @@
 execucao*/
 execucoes/
 
-# Transcrições reais ficam fora do repositório (a reunião de teste fictícia está em testes/ e painel/demo/)
+# Transcrições reais ficam fora do repositório (as reuniões fictícias de teste estão em testes/ e demo/)
 Transcricao*.txt
 *.vtt
 *.docx

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Converte o levantamento-requisitos.md em .docx (Word), sem dependências Python.
 
-Caminho: Markdown -> HTML (conversor próprio, cobre o que a Skill 4 gera: títulos,
+Caminho: Markdown -> HTML (conversor próprio, cobre o que o gerar_documento.py gera: títulos,
 tabelas, listas, negrito, `código`, linha horizontal) -> .docx pelo LibreOffice.
 
 Uso:  python exportar_docx.py levantamento-requisitos.md [--saida pasta]
@@ -77,7 +77,7 @@ def md_para_html(md: str) -> str:
             fecha_listas(); out.append("<hr>")
         elif l.strip():
             fecha_listas()
-            # o cabeçalho da Skill 4 às vezes junta "Demanda" e "Base utilizada" numa linha só
+            # cabeçalho com vários campos em negrito na mesma linha: separa um por linha
             l = re.sub(r"\s+(\*\*Base utilizada:\*\*)", r"\n\1", l)
             out.append("".join(f"<p>{inline(x)}</p>" for x in l.split("\n")))
         else:

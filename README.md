@@ -1,178 +1,130 @@
-# skill-v2
+# skill-v2: etapas separadas
 
-Gera o documento de levantamento de requisitos a partir da transcrição de uma reunião (Google Meet ou Teams).
-Quem extrai as regras é um modelo de linguagem (hoje o Gemini, com habilidades). Quem confere são scripts Python locais.
+Gera o documento de levantamento de requisitos a partir da transcrição de uma reunião do Google Meet, para o analista
+não precisar rever a gravação. A IA (Gemini, por habilidades) trabalha em **etapas separadas, cada uma numa conversa
+própria**. Scripts Python locais conferem cada trecho citado e montam o documento.
 
-É a segunda versão do [Skills-Task](https://github.com/reprateze/skill). Mudou em três pontos:
+Esta é a versão de etapas separadas. A versão de **uma conversa só** está no repositório
+[skill-v3](https://github.com/reprateze/skill-v3). As duas usam **os mesmos scripts e as mesmas regras de extração**;
+a única diferença é como o trabalho da IA é dividido. Assim dá para medir se separar em etapas muda o resultado.
 
-- **Nada vai para o Gemini com nome real.** Antes da primeira etapa, o `anonimizar.py` troca o nome de cada participante pelo
-  papel dele, troca os termos sigilosos (empresa, cliente, pessoa de fora) por marcadores como `<EMPRESA_CLIENTE>` e tira e-mail,
-  telefone, CPF e CNPJ. Os originais ficam em `privado/`, que nunca é anexado. No fim sai também uma versão do documento com os
-  termos reais, para uso interno.
-- **Só a extração lê a reunião inteira.** Ela roda numa conversa só e já liga as correções feitas muito depois (a antiga etapa 2.5).
-  Reunião acima de ~2h ainda vai por partes, com a 2.5.
-- **As etapas 3 e 4 leem só um recorte.** O `buscar_pontos_chave.py` monta o `recorte-chave.md` com as falas que a extração citou
-  e com as falas que têm número, prazo, negação ou decisão mas que ninguém citou. A etapa 3 precisa dar destino a cada uma delas
-  (virar item ou ir para `pontos_descartados` com o motivo), e o script confere.
+## Fluxo
 
-O ponto central é a rastreabilidade. O modelo nunca escreve o ID de uma fala: ele copia o trecho literal entre `{{ }}`.
-O `resolver_evidencias.py` procura esse trecho na transcrição e troca por `[T-034] [00:05:00]`. Se o trecho não existe, a etapa
-é reprovada e sai uma mensagem de correção para devolver ao modelo. Assim, toda regra do documento final aponta para uma fala real.
+```
+Transcrição do Meet (.txt ou .docx)
+  -> [script]  Preparação: numera as falas ([T-001]...) e tira só ruído certo (cumprimentos, teste de áudio, despedidas)
+  -> [script]  Privacidade: nomes viram papéis, termos sigilosos viram <MARCADOR>, e-mail/telefone/CPF/CNPJ saem
+  -> [Gemini]  Etapa 1, extração (conversa nova): lê a reunião inteira e devolve contexto, objetivo, requisitos e pendências
+  -> [script]  Confere a extração e monta o recorte-chave
+  -> [Gemini]  Etapa 2, consolidação (conversa nova): lê a extração e o recorte-chave, não a reunião inteira, e devolve
+               critérios de aceite, escopo, cobertura e falas importantes que a extração deixou de fora
+  -> [script]  Confere e monta o documento padrão (Markdown e Word), sem IA
+  -> [Gemini]  Etapa 3, revisão independente (opcional, conversa nova): lê a reunião e o resultado e só aponta problemas
+  -> [script]  Confere os apontamentos e monta o documento de novo, com o Anexo E
+  -> [analista] Revisão pelo Anexo A, pelo Anexo E e pela revisao.md
+```
 
-## Etapas
+| Etapa | Habilidade | Anexos | O que devolve |
+|---|---|---|---|
+| 1 | `requisitos-1-extracao` | `transcricao.md`, `participantes.md` | contexto, objetivo, requisitos, pendências |
+| 2 | `requisitos-2-consolidacao` | `extracao.json`, `recorte-chave.md`, `participantes.md` | critérios de aceite, escopo, cobertura, pendências de "possível requisito não extraído" |
+| 3 (opcional) | `requisitos-3-revisao` | `transcricao.md`, `requisitos.json`, `participantes.md` | apontamentos: omissão, status, valor, interpretação, evidência |
 
-| # | Quem faz | O que faz |
-|---|---|---|
-| 0 | script | `preparar_blocos.py` numera as falas (`[T-001]`, horário, falante) e divide a reunião em partes de ~20 min; sugere os termos sigilosos em `sigilosos.txt` |
-| 🔒 | analista + script | Privacidade: o analista preenche o papel de cada participante e marca os termos sigilosos; o `anonimizar.py` troca tudo |
-| 1 | Gemini | Preparação: tira ruído sem mudar o sentido, marca termos duvidosos com `[VERIFICAR]` |
-| ✓ | analista | Checkpoint: confirma os termos marcados |
-| 2 | Gemini | Extração da reunião inteira: regras, mudanças de ideia, dúvidas e cenários de teste (reunião longa: por parte + 2.5) |
-| ✂ | script | `buscar_pontos_chave.py` monta o recorte-chave |
-| 3 | Gemini | Consolidação em JSON a partir do recorte: requisitos, critérios de aceite, pendências e destino dos pontos-chave |
-| 4 | Gemini | Documento padrão em Markdown, convertido para Word (anonimizado e com os nomes reais) |
+Por que cada etapa é assim:
 
-Depois de cada etapa do Gemini rodam o resolvedor e o `validar_rastreabilidade.py`, que confere IDs, horários, números,
-negações, citações literais e se alguma evidência se perdeu entre uma etapa e a seguinte.
+- **A reunião vai inteira, num arquivo só.** Não há partes nem cortes de tempo.
+- **A consolidação não relê a reunião.** Ela recebe o `recorte-chave.md`: as falas que a extração citou e as falas com
+  número, prazo, negação ou decisão que a extração não citou. A tarefa dela inclui olhar essas falas e apontar o que
+  pode ter ficado de fora. É o "segundo olhar" que a separação em etapas oferece.
+- **A revisão independente** é uma leitura nova, sem o histórico da extração. Ela não altera nada: cada apontamento
+  vai para o Anexo E e o analista decide. É opcional porque custa uma segunda leitura da reunião.
+- **O documento sai de script.** O que está no documento é exatamente o que passou na conferência.
+- **Trecho literal, nunca ID digitado.** O modelo copia um trecho curto da fala (`{"trecho": "..."}`) e o
+  `resolver_evidencias.py` acha a fala e põe `[T-034] [00:05:00]`. Trecho que não existe não passa.
 
-As instruções de cada etapa estão nos arquivos `skill-*.txt` (fonte única). O `gemini/gerar_habilidades.py` gera a partir
-deles as habilidades do Gemini em `gemini/habilidades/`.
+O limite dos scripts: eles conferem que cada citação existe e aponta para a fala certa, não que a interpretação está certa.
+Por isso existem a revisão independente e a revisão do analista.
 
 ## Os scripts
 
-O fluxo depende de três scripts. Os outros são a forma de usá-los com o Gemini.
-
-| Script | Papel | Sem ele |
-|---|---|---|
-| `preparar_blocos.py` | Numera as falas e divide a reunião em partes | não existe `[T-034]`, então as evidências não têm onde se apoiar |
-| `resolver_evidencias.py` | Troca `{{trecho}}` por ID e horário | o documento sai com `{{...}}` no lugar das referências e o fluxo não fecha |
-| `validar_rastreabilidade.py` | Confere a cadeia inteira | o fluxo roda, mas não há como saber se algo foi inventado ou perdido sem reler a reunião |
-
-Os dois primeiros são necessários para o fluxo funcionar; o validador é necessário para confiar no resultado.
-
-Os de apoio:
-
-- `anonimizar.py` faz a etapa de privacidade e, no fim, devolve os termos reais (`--restaurar`);
-- `buscar_pontos_chave.py` monta o recorte-chave e confere os pontos-chave na etapa 3 (`--conferir`);
-- `demo.py` acompanha a análise no terminal, abre os arquivos e copia o pedido de cada etapa;
-- `gemini/passo.py` chama os três na ordem certa entre as etapas do Gemini e monta as pastas com o que anexar;
-- `painel/painel.py` é a interface no navegador por cima do `passo.py` (ainda do fluxo antigo, veja os limites);
-- `exportar_docx.py` converte o documento final para Word;
-- `gemini/gerar_habilidades.py` regera as habilidades do Gemini quando um `skill-*.txt` muda.
-
-Se o fluxo passar a rodar em outro modelo, ou automatizado por API, os três principais continuam iguais e só a camada de apoio muda.
-
-### Por que scripts, e não só a IA
-
-O modelo é bom em interpretar: perceber que uma fala é uma regra, que duas pessoas discordam, que algo dito 20 minutos depois
-corrige o que veio antes. Numerar, procurar texto exato, contar e comparar listas longas sem esquecer nada é trabalho para código.
-
-Pedir à IA o número da fala é pedir que ela invente um número plausível; copiar a frase é fácil para ela, e achar essa frase
-no texto é trivial para o script. Pedir que ela revise o próprio trabalho repete os pontos cegos de quem escreveu, enquanto o
-validador confere as 156 evidências da reunião de teste em um segundo, sempre do mesmo jeito. Nos testes ele pegou 7 de 7 erros
-plantados na preparação e 13 de 13 nas etapas seguintes, inclusive um "não" apagado de uma regra.
-
-O limite: os scripts conferem forma e literalidade, não sentido. Se o modelo resumir uma regra com o sentido trocado mas citar a
-fala certa, a citação passa. Por isso existem o checkpoint do analista e o Anexo A do documento.
+| Script | O que faz |
+|---|---|
+| `preparar_transcricao.py` | Lê o Meet (TXT ou DOCX), Teams (VTT/DOCX) ou texto; numera as falas; tira o ruído certo e registra em `limpeza.md` |
+| `anonimizar.py` | Privacidade antes de qualquer envio; no fim devolve os termos reais numa cópia do documento (`--restaurar`) |
+| `resolver_evidencias.py` | Troca cada trecho citado pelo ID e horário da fala |
+| `validar_rastreabilidade.py` | Confere IDs, horários, citações, listas fechadas e a coerência do JSON |
+| `buscar_pontos_chave.py` | Monta o recorte-chave da etapa 2 e a `revisao.md` (falas importantes que nenhum item citou) |
+| `gerar_documento.py` | Monta o documento padrão a partir do JSON (com o Anexo E quando a revisão rodou) |
+| `exportar_docx.py` | Markdown para Word (LibreOffice ou, no Windows, o próprio Word) |
+| `gemini/passo.py` | Chama os scripts na ordem certa depois de cada etapa e prepara os anexos da etapa seguinte |
+| `demo.py` | Modo ao vivo: acompanha a pasta de downloads, copia os pedidos e confere cada resposta |
 
 ## Como usar
 
-Precisa de Python 3.10 ou mais novo. Não há dependências externas.
+Precisa de Python 3.10 ou mais novo. Não há dependências externas. Antes da primeira vez, crie as três habilidades no
+Gemini (veja `gemini/COMO-USAR.md`).
 
-### Modo ao vivo no terminal (recomendado)
+### Modo ao vivo (recomendado)
 
 ```bash
 python demo.py nova reuniao.txt --nome "Nome da reunião"
+python demo.py revisao        # opcional, depois do documento: revisão independente
 ```
 
-Ele cria a análise em `execucoes/`, para na etapa de privacidade e depois acompanha a pasta de downloads: cada resposta do
-Gemini baixada é conferida na hora. Se parar com Ctrl+C, `python demo.py` volta de onde estava.
+O terminal para na privacidade (você preenche o papel de cada pessoa e os termos sigilosos e aperta Enter) e depois
+acompanha a pasta de downloads. Em cada etapa ele copia o pedido e abre a pasta com os anexos: no Gemini é abrir uma
+conversa nova, Ctrl+V, arrastar os arquivos e baixar a resposta. Se a conferência reprovar, a correção já fica copiada
+para colar na mesma conversa. No fim, o Word abre sozinho.
 
-No Windows, rode no PowerShell, dentro da pasta do projeto:
+Para ver o fluxo com a reunião de exemplo: `python demo.py exemplo`. Plano B, sem Gemini: `python demo.py gravada` em
+outro terminal (veja `demo/LEIA-ME.md`).
 
-```powershell
-py -3 demo.py nova testes\forca-de-vendas\forca-de-vendas.docx --nome "Nome da reunião"
-py -3 demo.py          # volta para a análise atual
-```
-
-Copiar, colar e abrir arquivos usam o PowerShell, que já vem no Windows. Se a pasta Downloads
-estiver em outro lugar, o script lê o caminho configurado no Windows; para forçar uma pasta, defina a variável `DEMO_DOWNLOADS`.
-
-### Painel no navegador
-
-No Windows, dois cliques em `Iniciar-Painel.bat`; no Linux, `./iniciar-painel.sh`.
-O painel abre em `http://127.0.0.1:8765` e só escuta na própria máquina. Em cada etapa ele mostra qual habilidade chamar,
-quais arquivos anexar no Gemini e o pedido para colar; depois recebe a resposta e mostra se passou na conferência.
-O passo a passo está em [`painel/LEIA-ME.md`](painel/LEIA-ME.md).
-
-Para ver o fluxo sem usar o Gemini, crie uma análise com a reunião de exemplo: cada etapa ganha um botão que usa respostas
-reais gravadas do Gemini, e o fluxo completo roda em cerca de 2 minutos.
+No Windows, use `py -3` no lugar de `python`, no PowerShell, dentro da pasta do projeto.
 
 ### Linha de comando
-
-O painel chama o `gemini/passo.py`, que também pode ser usado direto:
 
 ```bash
 python gemini/passo.py 0 reuniao.txt --nome "Nome da reunião" --pasta execucoes/minha-reuniao
 # preencher participantes.md e sigilosos.txt
 python gemini/passo.py anonimizar --pasta execucoes/minha-reuniao
-python gemini/passo.py 1 01 resposta-do-gemini.md --pasta execucoes/minha-reuniao
-python gemini/passo.py checkpoint --pasta execucoes/minha-reuniao
-python gemini/passo.py 2 resposta-do-gemini.md --pasta execucoes/minha-reuniao
-# ... etapas 3 e 4
+python gemini/passo.py 1 resposta-etapa-1.txt --pasta execucoes/minha-reuniao
+python gemini/passo.py 2 resposta-etapa-2.txt --pasta execucoes/minha-reuniao   # gera o documento
+python gemini/passo.py revisao --pasta execucoes/minha-reuniao                  # opcional
+python gemini/passo.py 3 resposta-etapa-3.txt --pasta execucoes/minha-reuniao   # documento com o Anexo E
 ```
 
-O `.docx` final é gerado pelo `exportar_docx.py` com o LibreOffice ou, no Windows sem LibreOffice, pelo próprio Word.
+## O documento
 
-## Resultado do teste
-
-Os números abaixo são da primeira versão. O fluxo novo foi testado só localmente, reaproveitando as respostas do Gemini da reunião
-`testes/forca-de-vendas/` (1h27, 377 falas): passou de ponta a ponta sem erro e nenhum nome real chegou aos arquivos de envio.
-Nessa reunião o recorte-chave ficou com ~78% do texto, porque quase tudo nela é sobre requisitos. Falta rodar no Gemini e
-comparar com o gabarito.
-
-### Primeira versão
-
-A reunião de teste está em `testes/reuniao-ruptura/`: fictícia, 37 minutos, 122 falas, 7 pessoas (duas dividindo o microfone
-da sala) e armadilhas plantadas, como uma correção feita 20 minutos depois, um resumo final com o número errado, uma decisão
-sem consenso e uma fala cortada por queda de conexão. O `GABARITO.md` foi escrito antes da execução e lista 46 itens esperados
-e o que conta como invenção.
-
-Rodando as etapas 0 a 4 no Gemini (dezembro de 2026):
-
-- 46 de 46 itens do gabarito chegaram ao documento final;
-- nenhuma invenção: nenhuma regra em aberto foi dada como decidida e nenhum número desconhecido foi preenchido;
-- 156 evidências ligadas a falas, nenhuma perdida entre etapas, sem nenhuma volta de correção.
-
-Ficou um desvio: uma regra com duas posições opostas saiu como "Em aberto" em vez de "Divergente".
+Seções 1 a 6 (contexto e objetivo, escopo, regras de negócio, requisitos não funcionais, critérios de aceite,
+pendências) e os anexos: A (pontos de atenção), B (cobertura do roteiro), C (notas de rastreabilidade), D (texto de cada
+fala citada) e E (apontamentos da revisão independente, quando ela roda). Sai anonimizado e, para uso interno, com os
+nomes reais.
 
 ## Limites conhecidos
 
-- O teste usou uma reunião fictícia, com gabarito escrito por mim. Ainda falta medir com reunião real e longa, comparando
-  com um documento feito à mão.
-- O uso do Gemini é manual: uma conversa por etapa.
-- A anonimização troca só o que está em `participantes.md` e `sigilosos.txt`. Nome que ninguém marcou passa; confira as sugestões.
-- O painel no navegador ainda segue o fluxo antigo (sem privacidade e sem recorte); use o `demo.py`. O `gemini/COMO-USAR.md` também
-  está desatualizado.
-- Nada foi testado ainda num Windows de verdade: o modo ao vivo foi adaptado (PowerShell para copiar e colar, `msvcrt` para o
-  Enter), mas só rodou no Linux. A conversão para Word pelo Word via PowerShell também nunca rodou.
+- O uso do Gemini é manual: duas ou três conversas, colando ou baixando cada resposta.
+- As respostas gravadas da demonstração (`demo/gravadas/`) cobrem as etapas 1 e 2; não há revisão gravada.
+- Reuniões acima de 2h rodam do mesmo jeito, mas nunca foram medidas contra gabarito. O script avisa.
+- A anonimização troca só o que está em `participantes.md` e `sigilosos.txt`. Nome que ninguém marcou passa.
+- Os horários do Google Meet são aproximados: o Meet só marca o horário a cada ~5 minutos.
+- No Windows, o modo ao vivo e a conversão para Word pelo próprio Word foram adaptados, mas não testados numa máquina real.
 
 ## Estrutura
 
 ```
-preparar_blocos.py          etapa 0
+preparar_transcricao.py     preparação (numeração e limpeza)
 anonimizar.py               privacidade (e devolução dos termos reais no fim)
-buscar_pontos_chave.py      recorte-chave entre as etapas 2 e 3
-demo.py                     modo ao vivo no terminal
-sistema.py                  o que muda entre Windows e Linux (área de transferência, abrir arquivo, Enter)
-resolver_evidencias.py      troca {{trecho}} por [T-XXX] [horário]
-validar_rastreabilidade.py  confere a cadeia inteira
+resolver_evidencias.py      trecho citado -> [T-XXX] [horário]
+validar_rastreabilidade.py  conferência
+buscar_pontos_chave.py      recorte-chave e falas importantes sem citação
+gerar_documento.py          JSON -> documento padrão
 exportar_docx.py            Markdown -> Word
-skill-*.txt                 instruções de cada etapa (fonte única)
-gemini/                     habilidades geradas, passo.py e guia
-painel/                     painel local e dados da demonstração
-testes/reuniao-ruptura/     reunião de teste, gerador e gabarito
-testes/forca-de-vendas/     reunião de teste maior (1h27) e gabarito
+demo.py, sistema.py         modo ao vivo (Windows e Linux)
+gemini/                     habilidades, passo.py e guia de uso
+demo/                       reunião de exemplo, arquivos de privacidade e respostas gravadas
+testes/                     reuniões de teste com gabarito
 ```
 
-Transcrições e execuções (`execucao*/`, `execucoes/`, incluindo as pastas `privado/`) ficam fora do repositório, pelo `.gitignore`.
+Transcrições e execuções (`execucao*/`, `execucoes/`, incluindo as pastas `privado/`) ficam fora do repositório, pelo
+`.gitignore`. A versão anterior desta mesma abordagem (seis habilidades, reunião dividida em partes, documento escrito
+pela IA) está na tag `v2-antes-simplificacao`.

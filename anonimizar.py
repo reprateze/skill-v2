@@ -2,7 +2,7 @@
 """
 anonimizar.py — tira nomes de pessoas, empresas e dados pessoais da transcrição ANTES de qualquer envio ao Gemini.
 
-Roda no computador, depois da Etapa 0 (preparar_blocos.py) e antes da Skill 1. Usa dois arquivos que o analista
+Roda no computador, depois da Etapa 0 (preparar_transcricao.py) e antes de qualquer envio à IA. Usa dois arquivos que o analista
 preenche na pasta da análise:
   participantes.md   papel/área de cada pessoa (ex.: "Diretor Comercial (Vale Verde)")
   sigilosos.txt      termos sigilosos, um por linha: "Vale Verde => EMPRESA_CLIENTE" (ou só "Vale Verde")
@@ -31,7 +31,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import preparar_blocos as pb  # noqa: E402
+import preparar_transcricao as pb  # noqa: E402
 
 RE_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
 RE_CNPJ = re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")
@@ -134,6 +134,8 @@ def montar_regras(papeis, termos):
     regras_nomes = []
     primeiros = Counter(n.split()[0] for n in papeis if n.split())
     for nome in papeis:
+        if pb.eh_compartilhado(nome):
+            continue  # microfone de sala ("Sala de Reunião 3"): não é nome de pessoa, não se troca no texto
         partes = nome.split()
         regras_nomes.append((nome, padrao(nome), curto[nome]))
         if len(partes) > 1 and primeiros[partes[0]] == 1 and len(partes[0]) >= 3:
@@ -162,9 +164,9 @@ def sugerir(blocos, papeis, titulo):
 
 
 def gravar_sugestoes(pasta: Path):
-    dados = json.loads((pasta / "saida" / "blocos.json").read_text(encoding="utf-8"))
+    dados = json.loads((pasta / "saida" / "falas.json").read_text(encoding="utf-8"))
     papeis = ler_participantes(pasta / "participantes.md")
-    lista, cont = sugerir(dados["blocos"], papeis, dados["reuniao"])
+    lista, cont = sugerir(dados["falas"], papeis, dados["reuniao"])
     arq = pasta / "sigilosos.txt"
     arq.write_text(CABECALHO_SIGILOSOS + "".join(f"# {t} ({cont[t]}x)\n" for t in lista), encoding="utf-8")
     return arq, len(lista)
@@ -172,12 +174,12 @@ def gravar_sugestoes(pasta: Path):
 
 # ------------------------------------------------------------------ principal
 
-def anonimizar(pasta: Path, partes_min=20):
+def anonimizar(pasta: Path):
     saida, priv = pasta / "saida", pasta / "privado"
     priv.mkdir(exist_ok=True)
-    orig_json, orig_part = priv / "blocos-original.json", priv / "participantes-original.md"
+    orig_json, orig_part = priv / "falas-original.json", priv / "participantes-original.md"
     if not orig_json.exists():  # primeira vez: guarda os originais
-        shutil.copy(saida / "blocos.json", orig_json)
+        shutil.copy(saida / "falas.json", orig_json)
         shutil.copy(pasta / "participantes.md", orig_part)
     # rodando de novo, os papéis vêm de privado/participantes-original.md (o participantes.md já está anonimizado)
 
@@ -186,7 +188,7 @@ def anonimizar(pasta: Path, partes_min=20):
     faltando = [n for n, p in papeis.items() if not p or p.lower() in ("a confirmar", "a definir")]
     if faltando:
         sys.exit("Preencha o papel/área no participantes.md antes de anonimizar: " + ", ".join(faltando))
-    falantes = {b["falante"] for b in dados["blocos"]}
+    falantes = {b["falante"] for b in dados["falas"]}
     sem_papel = sorted(falantes - set(papeis))
     if sem_papel:
         sys.exit("Falante sem linha no participantes.md: " + ", ".join(sem_papel))
@@ -195,7 +197,7 @@ def anonimizar(pasta: Path, partes_min=20):
     regras, rotulos, anon = montar_regras(papeis, termos)
     contagem = Counter()
     blocos = []
-    for b in dados["blocos"]:
+    for b in dados["falas"]:
         nb = dict(b)
         nb["falante"] = rotulos[b["falante"]]
         nb["texto"] = trocar(b["texto"], regras, contagem)
@@ -206,12 +208,10 @@ def anonimizar(pasta: Path, partes_min=20):
     avisos.append("Transcrição anonimizada no computador (anonimizar.py): falantes pelo papel, termos sigilosos "
                   "como <MARCADOR>, e-mail/telefone/CPF/CNPJ trocados.")
 
-    for antigo in (saida / "partes").glob("parte-*.md"):
-        antigo.unlink()
-    n_partes = pb.gravar(saida, nome, blocos, avisos, partes_min)
+    mantidos, removidos = pb.gravar(saida, nome, blocos, avisos)
 
     linhas = ["# Participantes (anonimizado: o nome virou o papel)", f"Reunião: {nome}", "",
-              "| Nome (como na transcrição) | Nº de blocos | Papel / Área (preencher) |", "|---|---|---|"]
+              "| Nome (como na transcrição) | Nº de falas | Papel / Área (preencher) |", "|---|---|---|"]
     for n_orig, rot in rotulos.items():
         qtd = sum(1 for b in blocos if b["falante"] == rot)
         linhas.append(f"| {rot} | {qtd} | {rot} |")
@@ -223,9 +223,10 @@ def anonimizar(pasta: Path, partes_min=20):
 
     # sobrou algum nome? (primeiro nome de participante ou termo sigiloso)
     texto_final = "\n".join(b["texto"] for b in blocos) + "\n" + nome
-    sobras = sorted({p for n in papeis for p in n.split() if len(p) >= 3 and padrao(p).search(texto_final)}
+    sobras = sorted({p for n in papeis if not pb.eh_compartilhado(n)
+                     for p in n.split() if len(p) >= 3 and padrao(p).search(texto_final)}
                     | {t for t, _ in termos if padrao(t).search(texto_final)})
-    return nome, len(blocos), n_partes, contagem, sobras
+    return nome, mantidos, removidos, contagem, sobras
 
 
 def restaurar(pasta: Path, arq: Path):
@@ -247,7 +248,6 @@ def main():
     ap.add_argument("pasta")
     ap.add_argument("--sugerir", action="store_true", help="só grava o sigilosos.txt com sugestões")
     ap.add_argument("--restaurar", metavar="ARQ", help="devolve os termos sigilosos num arquivo final")
-    ap.add_argument("--partes-min", type=int, default=20)
     a = ap.parse_args()
     pasta = Path(a.pasta).resolve()
     if a.sugerir:
@@ -257,9 +257,9 @@ def main():
     if a.restaurar:
         print(f"OK: {restaurar(pasta, Path(a.restaurar).resolve())}")
         return
-    nome, n_blocos, n_partes, contagem, sobras = anonimizar(pasta, a.partes_min)
+    nome, mantidos, removidos, contagem, sobras = anonimizar(pasta)
     trocas = ", ".join(f"{k} ({v}x)" for k, v in contagem.most_common()) or "nenhuma"
-    print(f"OK: {n_blocos} blocos anonimizados, {n_partes} parte(s). Reunião: {nome}")
+    print(f"OK: transcrição anonimizada ({mantidos} falas vão para a IA, {removidos} de ruído ficaram de fora). Reunião: {nome}")
     print(f"Trocas no texto: {trocas}")
     if sobras:
         print(f"AVISO: ainda aparece(m) na transcrição: {', '.join(sobras)}. Confira (pode ser palavra comum, "

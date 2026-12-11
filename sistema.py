@@ -16,7 +16,7 @@ WINDOWS = sys.platform == "win32"
 
 
 def preparar_terminal():
-    """Acentos, ✔ e emojis sem erro no console do Windows; cores ANSI ligadas no Windows 10+."""
+    """Acentos sem erro no console do Windows; cores ANSI ligadas no Windows 10+."""
     for fluxo in (sys.stdout, sys.stderr):
         try:
             fluxo.reconfigure(encoding="utf-8", errors="replace")
