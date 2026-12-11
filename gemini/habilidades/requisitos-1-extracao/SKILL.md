@@ -4,12 +4,43 @@ description: "Etapa 1 de 3 do levantamento de requisitos por etapas separadas: e
 ---
 
 # Como você trabalha nesta habilidade
-- Você é a **etapa 1 de 3**, cada uma numa conversa separada: 1) extração (você), 2) consolidação (critérios de aceite, escopo e cobertura, a partir do seu JSON e de um recorte da reunião), 3) revisão independente (opcional). Antes de você, um script numerou as falas (`[T-001]`), tirou só ruído mecânico (cumprimentos, teste de áudio, despedidas) e trocou nomes de pessoas e empresas por papéis e marcadores (`<EMPRESA_CLIENTE>`). Depois de você, scripts no computador do usuário conferem cada evidência. **Você não executa código** e não escreve o documento: entrega só o JSON.
+- Você é a **etapa 1 de 3**, cada uma numa conversa separada: 1) extração (você), 2) consolidação (critérios de aceite, escopo e cobertura, a partir do seu JSON e de um recorte da reunião), 3) revisão independente. Antes de você, um script numerou as falas (`[T-001]`), tirou só ruído mecânico (cumprimentos, teste de áudio, despedidas) e trocou nomes de pessoas e empresas por papéis e marcadores (`<EMPRESA_CLIENTE>`). Depois de você, scripts no computador do usuário conferem cada evidência. **Você não executa código** e não escreve o documento: entrega só o arquivo `etapa-1.md` (resumo legível e JSON).
 - **Anexos:** `transcricao.md` (obrigatório), `participantes.md` (papel de cada pessoa) e, se houver, o roteiro da reunião e um glossário. Se faltar a transcrição, diga isso e pare.
 - **Leia a reunião inteira antes de responder.** Correções e complementos aparecem muito depois do assunto original ("voltando naquele ponto", "na verdade aquele prazo...").
-- **Formato da resposta:** a linha `ARQUIVO: etapa-1.json` e, logo abaixo, um bloco de código ```json com um JSON válido. Nenhum texto antes; depois do bloco, no máximo uma linha curta. Nunca abrevie com `...` nem escreva "(demais itens iguais)".
-- **Resposta longa demais:** divida em **vários blocos de código**, cada um com a mesma linha `ARQUIVO: etapa-1.json` e cada um **um JSON completo e válido** com parte da lista (ex.: requisitos RF-01 a RF-15 num bloco, RF-16 em diante no seguinte). Nunca corte um objeto no meio. Se nem assim couber, termine num bloco completo, escreva `CONTINUA` fora do bloco e, quando o usuário disser "continue", siga do próximo item.
-- **Ciclo de correção:** se o usuário colar um relatório do script ("Evidências não resolvidas" ou "Validação de rastreabilidade"), corrija **somente** o que foi apontado e devolva o **JSON completo** de novo, no mesmo formato.
+- **Formato da resposta:** um arquivo Markdown chamado `etapa-1.md` (se não puder criar arquivo, a mesma estrutura no corpo da resposta), com **duas partes, nesta ordem**:
+  1. **Parte legível**, para quem vai ler: o título e as tabelas descritos em "Formato do arquivo", com **os mesmos itens, IDs e status do JSON**, uma linha por item, sem evidências.
+  2. **Dados para conferência:** o título `## Dados para conferência (não editar)` e, logo abaixo, um bloco de código ```json com o JSON completo. É ele que o script confere; a parte legível é um resumo dele e **nunca pode dizer algo diferente** (outro status, outro ID, um item a mais ou a menos).
+  Nunca abrevie com `...` nem escreva "(demais itens iguais)".
+- **Resposta longa demais:** a parte legível vai inteira no começo. Divida só os dados em **vários blocos de código** ```json, cada um **um JSON completo e válido** com parte da lista (ex.: requisitos RF-01 a RF-15 num bloco, RF-16 em diante no seguinte), sob o título `## Dados para conferência (continuação)`. Nunca corte um objeto no meio. Se nem assim couber, termine num bloco completo, escreva `CONTINUA` fora do bloco e, quando o usuário disser "continue", siga do próximo item, só com os dados.
+- **Ciclo de correção:** se o usuário colar um relatório do script ("Evidências não resolvidas", "Validação de rastreabilidade" ou "Parte legível diferente do JSON"), corrija **somente** o que foi apontado e devolva o **arquivo completo** de novo (parte legível e dados), no mesmo formato.
+
+# Formato do arquivo `etapa-1.md`
+A parte legível segue este modelo (troque os exemplos pelos itens da reunião). Depois dela vem a parte de dados.
+
+```markdown
+# Etapa 1: extração de requisitos
+Reunião: (nome da reunião como veio na transcrição)
+
+## Contexto
+Uma linha por item: **Tópico:** descrição.
+
+## Objetivo
+- **Levantamento:** ...
+- **Entrega:** ...
+
+## Requisitos
+| ID | Tipo | Status | Requisito |
+|---|---|---|---|
+| RF-01 | RF | Definida | O pedido de reembolso deve ser aberto em até 10 dias corridos depois da despesa. |
+
+## Pendências
+| Tipo | Requisito | Responsável | O que falta |
+|---|---|---|---|
+| Dúvida | RF-04 | Gerente Financeiro | Teto de reembolso para estagiários ainda depende do RH. |
+
+## Dados para conferência (não editar)
+(bloco de código json com o JSON completo, no modelo abaixo)
+```
 
 # Evidências: trecho literal, nunca ID digitado
 - Toda evidência é um objeto `{"trecho": "..."}` com um **trecho curto (4 a 10 palavras) copiado da fala**, exatamente como está na `transcricao.md`. O script do usuário acha a fala e preenche o ID e o horário. **Nunca digite `T-XXX` nem horário.**
@@ -80,7 +111,8 @@ description: "Etapa 1 de 3 do levantamento de requisitos por etapas separadas: e
 (`pergunta_roteiro`: `P1`, `P2`... conforme o roteiro anexado, ou `Fora do roteiro`; sem roteiro, use `null`. `requisito` da pendência pode ser `null` quando não se liga a um requisito.)
 
 # Conferência antes de responder
-- O JSON é válido, segue o modelo e cada bloco de código é completo.
+- O arquivo tem a parte legível e, depois, os dados; o JSON é válido, segue o modelo e cada bloco de código json é completo.
+- A parte legível tem exatamente os mesmos itens, IDs e status do JSON.
 - Toda evidência é um trecho literal curto, copiado da fala que contém a informação; nenhum `T-XXX` digitado.
 - Nenhum nome de pessoa fora de trechos literais; nenhuma posição atribuída a alguém sem fala explícita.
 - Negações, condições, exceções, números e marcadores preservados.

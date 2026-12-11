@@ -19,7 +19,7 @@ Transcrição do Meet (.txt ou .docx)
   -> [Gemini]  Etapa 2, consolidação (conversa nova): lê a extração e o recorte-chave, não a reunião inteira, e devolve
                critérios de aceite, escopo, cobertura e falas importantes que a extração deixou de fora
   -> [script]  Confere e monta o documento padrão (Markdown e Word), sem IA
-  -> [Gemini]  Etapa 3, revisão independente (opcional, conversa nova): lê a reunião e o resultado e só aponta problemas
+  -> [Gemini]  Etapa 3, revisão independente (obrigatória, conversa nova): lê a reunião e o resultado e só aponta problemas
   -> [script]  Confere os apontamentos e monta o documento de novo, com o Anexo E
   -> [analista] Revisão pelo Anexo A, pelo Anexo E e pelo falas-sem-citacao.md
 ```
@@ -28,7 +28,7 @@ Transcrição do Meet (.txt ou .docx)
 |---|---|---|---|
 | 1 | `requisitos-1-extracao` | `transcricao.md`, `participantes.md` | contexto, objetivo, requisitos, pendências |
 | 2 | `requisitos-2-consolidacao` | `extracao.json`, `recorte-chave.md`, `participantes.md` | critérios de aceite, escopo, cobertura, pendências de "possível requisito não extraído" |
-| 3 (opcional) | `requisitos-3-revisao` | `transcricao.md`, `requisitos.json`, `participantes.md` | apontamentos: omissão, status, valor, interpretação, evidência |
+| 3 (obrigatória) | `requisitos-3-revisao` | `transcricao.md`, `requisitos.json`, `participantes.md` | apontamentos: omissão, status, valor, interpretação, evidência |
 
 Por que cada etapa é assim:
 
@@ -37,7 +37,7 @@ Por que cada etapa é assim:
   número, prazo, negação ou decisão que a extração não citou. A tarefa dela inclui olhar essas falas e apontar o que
   pode ter ficado de fora. É o "segundo olhar" que a separação em etapas oferece.
 - **A revisão independente** é uma leitura nova, sem o histórico da extração. Ela não altera nada: cada apontamento
-  vai para o Anexo E e o analista decide. É opcional porque custa uma segunda leitura da reunião.
+  vai para o Anexo E e o analista decide. É obrigatória: o documento só é montado depois dela.
 - **O documento sai de script.** O que está no documento é exatamente o que passou na conferência.
 - **Trecho literal, nunca ID digitado.** O modelo copia um trecho curto da fala (`{"trecho": "..."}`) e o
   `resolver_evidencias.py` acha a fala e põe `[T-034] [00:05:00]`. Trecho que não existe não passa.
@@ -68,7 +68,6 @@ Gemini (veja `gemini/COMO-USAR.md`).
 
 ```bash
 python demo.py nova reuniao.txt --nome "Nome da reunião"
-python demo.py revisao        # opcional, depois do documento: revisão independente
 ```
 
 O terminal para na privacidade (você preenche o papel de cada pessoa e os termos sigilosos e aperta Enter) e depois
@@ -88,8 +87,7 @@ python gemini/passo.py 0 reuniao.txt --nome "Nome da reunião" --pasta execucoes
 # preencher participantes.md e sigilosos.txt
 python gemini/passo.py anonimizar --pasta execucoes/minha-reuniao
 python gemini/passo.py 1 resposta-etapa-1.txt --pasta execucoes/minha-reuniao
-python gemini/passo.py 2 resposta-etapa-2.txt --pasta execucoes/minha-reuniao   # gera o documento
-python gemini/passo.py revisao --pasta execucoes/minha-reuniao                  # opcional
+python gemini/passo.py 2 resposta-etapa-2.txt --pasta execucoes/minha-reuniao   # já prepara a revisão
 python gemini/passo.py 3 resposta-etapa-3.txt --pasta execucoes/minha-reuniao   # documento com o Anexo E
 ```
 
