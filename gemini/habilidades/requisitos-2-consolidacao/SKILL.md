@@ -37,7 +37,7 @@ description: "Etapa 2 de 3 do levantamento de requisitos por etapas separadas: a
 
 # Escopo e cobertura do roteiro
 - `escopo`: o que está no escopo e como a entrega foi fatiada (`Escopo previsto`), o que foi excluído (`Fora do escopo`), o que foi adiado (`Fase 2`), assuntos fora do roteiro registrados como contexto (`Fora do roteiro`) e o que já foi resolvido na reunião (`Já encaminhado/esclarecido`).
-- `cobertura_roteiro`: com roteiro, uma linha por pergunta (`P1`, `P2`...). Para `Parcial` e `Não abordada`, escreva o que faltou e **uma pergunta de follow-up** para o analista levar ao cliente (uma pergunta, nunca uma regra presumida). Sem roteiro, use `[]`.
+- `cobertura_roteiro`: com roteiro, uma linha por pergunta (`P1`, `P2`...). **Você não leu a reunião inteira:** quando não achar a resposta de uma pergunta no recorte nem no `extracao.json`, marque `Não abordada` e comece `o_que_faltou` com "Não encontrado no recorte; conferir na transcrição.", para o analista saber que é ausência no recorte, e não certeza. Para `Parcial` e `Não abordada`, escreva o que faltou e **uma pergunta de follow-up** para o analista levar ao cliente (uma pergunta, nunca uma regra presumida). Sem roteiro, use `[]`.
 - Evidências obrigatórias em tudo, menos na cobertura `Não abordada` (use `[]`).
 
 # Falas importantes que a extração não citou

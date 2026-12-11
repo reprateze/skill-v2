@@ -21,7 +21,7 @@ Transcrição do Meet (.txt ou .docx)
   -> [script]  Confere e monta o documento padrão (Markdown e Word), sem IA
   -> [Gemini]  Etapa 3, revisão independente (opcional, conversa nova): lê a reunião e o resultado e só aponta problemas
   -> [script]  Confere os apontamentos e monta o documento de novo, com o Anexo E
-  -> [analista] Revisão pelo Anexo A, pelo Anexo E e pela revisao.md
+  -> [analista] Revisão pelo Anexo A, pelo Anexo E e pelo falas-sem-citacao.md
 ```
 
 | Etapa | Habilidade | Anexos | O que devolve |
@@ -53,7 +53,7 @@ Por isso existem a revisão independente e a revisão do analista.
 | `anonimizar.py` | Privacidade antes de qualquer envio; no fim devolve os termos reais numa cópia do documento (`--restaurar`) |
 | `resolver_evidencias.py` | Troca cada trecho citado pelo ID e horário da fala |
 | `validar_rastreabilidade.py` | Confere IDs, horários, citações, listas fechadas e a coerência do JSON |
-| `buscar_pontos_chave.py` | Monta o recorte-chave da etapa 2 e a `revisao.md` (falas importantes que nenhum item citou) |
+| `buscar_pontos_chave.py` | Monta o recorte-chave da etapa 2 e o `falas-sem-citacao.md` (falas importantes que nenhum item citou) |
 | `gerar_documento.py` | Monta o documento padrão a partir do JSON (com o Anexo E quando a revisão rodou) |
 | `exportar_docx.py` | Markdown para Word (LibreOffice ou, no Windows, o próprio Word) |
 | `gemini/passo.py` | Chama os scripts na ordem certa depois de cada etapa e prepara os anexos da etapa seguinte |
@@ -104,6 +104,10 @@ nomes reais.
 
 - O uso do Gemini é manual: duas ou três conversas, colando ou baixando cada resposta.
 - As respostas gravadas da demonstração (`demo/gravadas/`) cobrem as etapas 1 e 2; não há revisão gravada.
+- O recorte-chave da reunião de teste de ruptura ficou com 75% do texto: numa reunião densa, a consolidação lê quase
+  tanto quanto leria a reunião inteira. Ele não tem teto de tamanho, de propósito; o tamanho aparece no cabeçalho.
+- Na cobertura do roteiro, "Não abordada" quer dizer "não encontrado no recorte": o texto avisa para conferir na
+  transcrição.
 - Reuniões acima de 2h rodam do mesmo jeito, mas nunca foram medidas contra gabarito. O script avisa.
 - A anonimização troca só o que está em `participantes.md` e `sigilosos.txt`. Nome que ninguém marcou passa.
 - Os horários do Google Meet são aproximados: o Meet só marca o horário a cada ~5 minutos.

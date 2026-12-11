@@ -17,7 +17,10 @@ description: "Etapa 3 de 3 (opcional) do levantamento de requisitos por etapas s
 - `Valor`: número, prazo, percentual ou negação diferente do que foi dito; valor antigo usado depois de uma correção; resumo final com valor contraditório que não virou pendência.
 - `Interpretação`: posição atribuída a alguém sem fala explícita; premissa tratada como esclarecida; regras de grupos diferentes misturadas num item só.
 - `Evidência`: a fala citada não sustenta o que o item diz.
-- Aponte só o que tem base na transcrição. Não aponte estilo, redação ou preferência. **Máximo de 20 apontamentos**, os mais importantes primeiro. Se não encontrar problema, devolva a lista vazia: isso também é um resultado.
+- Também nos **critérios de aceite** (resultado que contradiz a regra, limite errado), no **escopo** (item classificado como fora, fase 2 ou esclarecido sem base) e na **cobertura do roteiro** (pergunta dada como não abordada que foi respondida na reunião). Use o tipo que melhor descreve o problema; em `item`, o requisito do critério ou `null`.
+- **Não repita o que já está registrado:** se uma pendência do `requisitos.json` já trata do assunto (inclusive as que começam por "Possível requisito não extraído"), não aponte de novo.
+- Aponte só o que tem base na transcrição e de que você tem segurança. Não aponte estilo, redação ou preferência. **Máximo de 10 apontamentos**, os mais importantes primeiro. Se não encontrar problema, devolva a lista vazia: isso também é um resultado.
+- **Evidências:** em `Valor`, `Status` e `Interpretação`, cite a fala que contradiz o item (e, se ajudar, a fala que o item usou). Em `Omissão`, cite a fala com o que ficou de fora.
 
 # Evidências: trecho literal, nunca ID digitado
 - Toda evidência é um objeto `{"trecho": "..."}` com um **trecho curto (4 a 10 palavras) copiado da fala**, exatamente como está na `transcricao.md`. O script do usuário acha a fala e preenche o ID e o horário. **Nunca digite `T-XXX` nem horário.**
@@ -48,6 +51,7 @@ description: "Etapa 3 de 3 (opcional) do levantamento de requisitos por etapas s
 
 # Conferência antes de responder
 - O JSON é válido e segue o modelo.
-- Todo apontamento tem pelo menos uma evidência com trecho literal da transcrição; nenhum `T-XXX` digitado.
+- Todo apontamento tem pelo menos uma evidência com trecho literal da transcrição (em `Valor`, `Status` e `Interpretação`, a fala que contradiz o item); nenhum `T-XXX` digitado.
+- No máximo 10 apontamentos, nenhum repetindo uma pendência que já existe.
 - Todo `item` é um ID que existe no `requisitos.json`, ou `null`.
 - Nenhum apontamento sem base na reunião; nenhum nome de pessoa fora de trechos literais.

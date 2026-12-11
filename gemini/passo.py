@@ -61,6 +61,9 @@ ETAPAS = {
         "etapa-2.json", "recorte-chave.md"),
     3: ("revisão independente", "requisitos-3-revisao", ["apontamentos"], "etapa-3.json", "transcricao.md"),
 }
+SAIDAS_FINAIS = ("requisitos.json", "validacao.md", "falas-sem-citacao.md", "levantamento-requisitos.md",
+                 "levantamento-requisitos.docx", "levantamento-requisitos-nomes-reais.md",
+                 "levantamento-requisitos-nomes-reais.docx")
 RE_FENCE = re.compile(r"^(`{3,})[^\n]*\n(.*?)^\1[ \t]*$", re.M | re.S)
 
 MSG_CORRECAO = (
@@ -110,7 +113,7 @@ def para_seg(h):
 
 
 def ler_respostas(caminhos, f: Fluxo, rotulo):
-    textos = [sys.stdin.read() if c == "-" else Path(c).read_text(encoding="utf-8") for c in caminhos]
+    textos = [sys.stdin.read() if c == "-" else Path(c).read_text(encoding="utf-8-sig") for c in caminhos]
     pasta = f.p / "respostas"
     pasta.mkdir(parents=True, exist_ok=True)
     marca = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -200,12 +203,14 @@ def mostrar_avisos(relatorio_validador: str):
             print(f"      - {av.split(' e nenhuma')[0]}")
 
 
-def conjunto(f: Fluxo, ate):
-    """Junta as etapas aprovadas até 'ate'. Os apontamentos da revisão entram como apontamentos_revisao."""
-    d = juntar([json.loads((f.p / ETAPAS[n][3]).read_text(encoding="utf-8")) for n in (1, 2)
-                if n <= ate and f.ok(n)])
-    if ate >= 3 and f.ok(3):
-        rev = json.loads((f.p / ETAPAS[3][3]).read_text(encoding="utf-8"))
+def conjunto(f: Fluxo, ate, rascunho=None):
+    """Junta as etapas aprovadas até 'ate'. Os apontamentos da revisão entram como apontamentos_revisao.
+    rascunho: a etapa 'ate' ainda em conferência (arquivo em rascunhos/), que substitui a aprovada."""
+    def arq(n):
+        return rascunho if (rascunho and n == ate) else f.p / ETAPAS[n][3]
+    d = juntar([json.loads(arq(n).read_text(encoding="utf-8")) for n in (1, 2) if n <= ate and arq(n).exists()])
+    if ate >= 3 and arq(3).exists():
+        rev = json.loads(arq(3).read_text(encoding="utf-8"))
         d["apontamentos_revisao"] = rev.get("apontamentos", [])
     d.pop("etapa", None)
     d.pop("apontamentos", None)
@@ -294,7 +299,9 @@ def etapa(f: Fluxo, n, a):
     (f.p / "rascunhos").mkdir(exist_ok=True)
     rasc = f.p / "rascunhos" / arquivo
     rasc.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
-    cod, out = rodar([RESOLVER, rasc, "--base", "saida/transcricao.md", "--saida", arquivo,
+    resolvido = f.p / "rascunhos" / ("resolvido-" + arquivo)
+    resolvido.unlink(missing_ok=True)
+    cod, out = rodar([RESOLVER, rasc, "--base", "saida/transcricao.md", "--saida", resolvido.relative_to(f.p),
                       "--saida-relatorio", "correcao-resolvedor.md"], f.p)
     print(f"Resolvedor: {out.splitlines()[0] if out else ''}")
     if cod != 0:
@@ -302,14 +309,15 @@ def etapa(f: Fluxo, n, a):
         return
     # confere o conjunto até aqui (critério aponta para requisito da extração, apontamento para item existente...)
     parcial = f.p / "rascunhos" / "conjunto.json"
-    parcial.write_text(json.dumps(conjunto(f, n), ensure_ascii=False, indent=2), encoding="utf-8")
+    parcial.write_text(json.dumps(conjunto(f, n, resolvido), ensure_ascii=False, indent=2), encoding="utf-8")
     cod, out = validar(f, [parcial.relative_to(f.p)], f"etapas 1 a {n}" if n > 1 else "etapa 1")
     if cod != 0:
         correcao(f, n, so_erros(out))
         com_erro = f.p / "rascunhos" / "com-erro"
         com_erro.mkdir(exist_ok=True)
-        shutil.move(str(f.p / arquivo), str(com_erro / arquivo))  # reprovado não conta como etapa pronta
+        shutil.move(str(resolvido), str(com_erro / arquivo))  # reprovado não substitui o que já estava aprovado
         return
+    shutil.move(str(resolvido), str(f.p / arquivo))
     print(f"Etapa {n} ({nome}) OK.")
     if n == 1:
         mostrar_avisos(out)
@@ -322,7 +330,7 @@ def etapa(f: Fluxo, n, a):
             print(f"    (a etapa {depois} anterior foi para rascunhos/substituidos: faça-a de novo)")
     if n < 3:
         (f.p / ".revisao").unlink(missing_ok=True)
-        for velho in ("requisitos.json", "levantamento-requisitos.md", "levantamento-requisitos.docx"):
+        for velho in SAIDAS_FINAIS:
             if n < 2 and (f.p / velho).exists():
                 (f.p / velho).unlink()
     if n == 1:
@@ -341,10 +349,10 @@ def documento(f: Fluxo, a):
         print(so_erros(out))
         sys.exit("O conjunto final tem erro (veja acima). Corrija a etapa indicada e rode a etapa de novo.")
     cod, out = rodar([PONTOS, "--transcricao", "saida/transcricao.md", "--json", "requisitos.json",
-                      "--saida", "revisao.md"], f.p)
+                      "--saida", "falas-sem-citacao.md"], f.p)
     print(f"Revisão: {out}")
     cod, out = rodar([DOCUMENTO, "requisitos.json", "--saida", "levantamento-requisitos.md",
-                      "--validacao", "validacao.md", "--revisao", "revisao.md",
+                      "--validacao", "validacao.md", "--revisao", "falas-sem-citacao.md",
                       "--transcricao", "saida/transcricao.md"], f.p)
     print(out)
     if cod != 0:
@@ -361,7 +369,7 @@ def documento(f: Fluxo, a):
             cod2, _ = rodar([EXPORTAR, "levantamento-requisitos-nomes-reais.md"], f.p)
             print("    Com os termos reais (não compartilhe fora da empresa): levantamento-requisitos-nomes-reais.md"
                   + (" e .docx" if cod2 == 0 else ""))
-    print("    Revise começando pelo Anexo A e pela revisao.md.")
+    print("    Revise começando pelo Anexo A e pelo falas-sem-citacao.md.")
     if not f.ok(3):
         print("    Opcional: revisão independente numa conversa nova: python gemini/passo.py revisao")
 

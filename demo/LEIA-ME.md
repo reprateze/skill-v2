@@ -17,7 +17,7 @@
 3. Etapa 1 ao vivo no Gemini, numa conversa nova. Se algo der errado (demora, resposta cortada, habilidade não ativou),
    em outro terminal: `python demo.py gravada`. O terminal principal percebe e segue.
 4. Etapa 2 numa conversa nova: mostre o `recorte-chave.md`, que é o que a consolidação lê no lugar da reunião inteira.
-5. O Word abre sozinho. Mostre o Anexo A, a `revisao.md` e uma referência `[T-XXX]` levando à fala na transcrição.
+5. O Word abre sozinho. Mostre o Anexo A, o `falas-sem-citacao.md` e uma referência `[T-XXX]` levando à fala na transcrição.
 6. Opcional: `python demo.py revisao` e a etapa 3 numa conversa nova; o documento volta com o Anexo E.
 
 Para recomeçar do zero, rode `python demo.py exemplo` de novo: a análise de exemplo é apagada e refeita.
