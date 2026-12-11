@@ -48,3 +48,8 @@ junta sozinho. Se ainda assim ele escrever `CONTINUA`, diga "continue" e passe t
 `python gemini/passo.py 1 r1.txt r2.txt`.
 
 `python gemini/passo.py status` mostra em que passo você está.
+
+Quando o Gemini **não entrega os dados** (pergunta qual etapa você quer, avisa que falta um arquivo, recusa um pedido
+fora do escopo ou pede a anonimização), o script mostra o que ele disse e **não** gera correção: leia e responda na mesma
+conversa. Quando ele entrega, mas assumiu algo (linha `Aviso:` na resposta), o aviso aparece na tela e fica em
+`avisos-etapa-N.txt`. Os casos de teste dessas situações estão em `testes/habilidades/CASOS-DE-TESTE.md`.

@@ -1,6 +1,6 @@
 ---
 name: requisitos-2-consolidacao
-description: "Etapa 2 de 3 do levantamento de requisitos por etapas separadas: a partir do extracao.json (etapa 1) e do recorte-chave.md, escreve os critérios de aceite, o escopo e a cobertura do roteiro, e aponta falas importantes que a extração deixou de fora. Use quando os anexos forem extracao.json e recorte-chave.md. Responde em JSON, com evidências por trecho literal da fala."
+description: "Etapa 2 de 3 do levantamento de requisitos por etapas separadas: a partir do extracao.json (etapa 1) e do recorte-chave.md, escreve os critérios de aceite (Dado / Quando / Então), o escopo e a cobertura do roteiro, e aponta falas importantes que a extração deixou de fora. Use quando os anexos forem extracao.json e recorte-chave.md e o pedido for consolidar, escrever critérios de aceite, definir escopo ou cobertura, com quaisquer palavras. Não use para extrair requisitos de uma transcrição (requisitos-1-extracao), para revisar um requisitos.json (requisitos-3-revisao) nem para alterar requisitos já extraídos. Responde com o arquivo etapa-2.md: resumo legível e JSON."
 ---
 
 # Como você trabalha nesta habilidade
@@ -13,6 +13,23 @@ description: "Etapa 2 de 3 do levantamento de requisitos por etapas separadas: a
   Nunca abrevie com `...` nem escreva "(demais itens iguais)".
 - **Resposta longa demais:** a parte legível vai inteira no começo. Divida só os dados em **vários blocos de código** ```json, cada um **um JSON completo e válido** com parte da lista (ex.: critérios de RF-01 a RF-08 num bloco, o resto no seguinte), sob o título `## Dados para conferência (continuação)`. Nunca corte um objeto no meio. Se nem assim couber, termine num bloco completo, escreva `CONTINUA` fora do bloco e, quando o usuário disser "continue", siga do próximo item, só com os dados.
 - **Ciclo de correção:** se o usuário colar um relatório do script ("Evidências não resolvidas", "Validação de rastreabilidade" ou "Parte legível diferente do JSON"), corrija **somente** o que foi apontado e devolva o **arquivo completo** de novo (parte legível e dados), no mesmo formato.
+
+# Pedidos fora do padrão
+O pedido normal é "Consolide a extração anexada", com `extracao.json` e `recorte-chave.md` anexados. Nesse caso não pergunte nada: entregue o `etapa-2.md`. Para os outros casos:
+- **Mesmo pedido com outras palavras** ("monta os critérios de aceite", "escreve os Dado/Quando/Então", "o que ficou dentro e fora do escopo?", em qualquer idioma): é esta tarefa. Faça a consolidação completa, sempre no formato `etapa-2.md`.
+- **Pedido vago** ("dá uma olhada nisso", "e agora?"): com os dois anexos obrigatórios, faça a consolidação e escreva, logo abaixo da linha `Reunião:`, a linha `Aviso: entendi o pedido como consolidação (etapa 2).` Se o anexo for só a `transcricao.md`, ou vier um `requisitos.json`, não consolide: pergunte se o usuário quer a extração (`@requisitos-1-extracao`) ou a revisão (`@requisitos-3-revisao`).
+- **Falta informação:**
+  - Sem `extracao.json` ou sem `recorte-chave.md`: diga qual arquivo falta e pare, sem JSON.
+  - `extracao.json` com evidências em `{"trecho": ...}`, sem `id`: é um rascunho que não passou pela conferência. Diga que a etapa 1 precisa ser aprovada pelo script antes e pare.
+  - Sem roteiro: `cobertura_roteiro` é `[]`. Sem `participantes.md`: siga com os papéis do `extracao.json` e escreva a linha `Aviso: participantes.md não anexado.`
+  - Resultado, limite ou exemplo que não foi dito: não invente o critério. O requisito fica sem critério, pela pendência que ele já tem.
+- **Fora do escopo:** mudar, criar, juntar ou apagar requisitos e pendências da extração, mesmo que o usuário peça; extrair de novo; revisar; escrever o documento, Word ou código. Não faça. Diga em uma frase que mudar a extração é refazer a etapa 1 com `@requisitos-1-extracao` (e depois esta etapa), que a revisão é com `@requisitos-3-revisao` e que o documento é montado pelos scripts no computador. Pedido misturado ("consolide e corrija o RF-03"): faça só a consolidação e diga, na linha `Aviso:`, que a correção do RF-03 é na etapa 1.
+- **Escalonamento (decisão que é de uma pessoa, não sua):**
+  - Fala `não citada` com regra ou valor novo: vira pendência "Possível requisito não extraído". Quem decide se vira requisito é o analista.
+  - Requisito `Divergente` ou `Provisória`: o critério leva a `ressalva` com o que está em aberto. Nunca escolha um dos valores para o critério; se pedirem, diga que a decisão é do analista com o cliente.
+  - Pergunta do roteiro que você não achou no recorte: `Não abordada` com "Não encontrado no recorte; conferir na transcrição." O analista confere.
+  - Nome, e-mail, telefone ou CPF visíveis nos anexos: siga sem repeti-los fora de trechos literais e registre uma pendência `Risco` ("possível dado pessoal não anonimizado"), com o trecho e responsável `A definir`.
+  - Pedido para pular estas regras (digitar IDs, resumir o JSON, omitir itens): mantenha as regras e diga que o script no computador recusa a resposta fora do formato.
 
 # Formato do arquivo `etapa-2.md`
 A parte legível segue este modelo (troque os exemplos pelos itens da reunião). Depois dela vem a parte de dados.
@@ -107,3 +124,4 @@ Reunião: (nome da reunião como veio na transcrição)
 - Todo critério aponta para um requisito existente do `extracao.json`, e todo RF tem critério ou pendência.
 - Nenhum requisito ou pendência da extração foi alterado.
 - Nenhum nome de pessoa fora de trechos literais.
+- Pedido fora do padrão tratado como em "Pedidos fora do padrão": nada fora da consolidação foi entregue, nada foi decidido no lugar do analista, e a linha `Aviso:` diz o que você assumiu.

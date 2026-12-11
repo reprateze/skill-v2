@@ -162,6 +162,39 @@ def blocos_json(textos):
     return dicts, None
 
 
+RE_AVISO = re.compile(r"^[\s>*_-]*Aviso:\**\s*(.+?)\s*$", re.M)
+
+
+def fora_dos_blocos(t):
+    return RE_FENCE.sub("", t)
+
+
+def gemini_parou(f: Fluxo, n, textos):
+    """Resposta sem dados: o Gemini parou de propósito (pergunta, arquivo faltando, pedido fora do escopo,
+    escalonamento). Não é erro de formato: não gera correção; mostra o que ele disse para o analista decidir."""
+    linhas = [l.strip() for t in textos for l in fora_dos_blocos(t).splitlines() if l.strip()]
+    (f.p / "correcao.txt").unlink(missing_ok=True)
+    print(f"\n>>> O GEMINI NÃO ENTREGOU OS DADOS DA ETAPA {n}. Ele respondeu:")
+    for l in linhas[:12]:
+        print("    | " + l[:200])
+    if len(linhas) > 12:
+        print(f"    | ... (mais {len(linhas) - 12} linha(s) em respostas/)")
+    print("    Leia e decida: se faltou arquivo, anexe na MESMA conversa; se ele perguntou, responda; se recusou um pedido\n"
+          "    fora do escopo, use o pedido padrão da etapa. Depois pegue a resposta nova.")
+    sys.exit(3)
+
+
+def registrar_avisos(f: Fluxo, n, textos):
+    """Linhas 'Aviso:' da parte legível: o que o Gemini assumiu. Vão para avisos-etapa-N.txt e aparecem na tela."""
+    avisos = [m.group(1) for t in textos for m in RE_AVISO.finditer(fora_dos_blocos(t))]
+    arq = f.p / f"avisos-etapa-{n}.txt"
+    arq.unlink(missing_ok=True)
+    if avisos:
+        arq.write_text("\n".join(avisos) + "\n", encoding="utf-8")
+        for av in avisos:
+            print(f"    Aviso do Gemini (etapa {n}): {av}")
+
+
 def tabelas_legiveis(textos):
     """Parte legível: {título da seção ##: [linhas da tabela, cada uma uma lista de células]}, fora dos blocos de código."""
     secoes, atual = {}, None
@@ -345,6 +378,8 @@ def etapa(f: Fluxo, n, a):
             sys.exit(f"A etapa {anterior} ainda não passou na conferência. Termine-a antes da etapa {n}.")
     textos = ler_respostas(a.args, f, f"etapa-{n}")
     dicts, erro = blocos_json(textos)
+    if not dicts and erro and erro.startswith("Não achei nenhum JSON") and any(t.strip() for t in textos):
+        gemini_parou(f, n, textos)
     if erro:
         correcao(f, n, erro)
         return
@@ -369,6 +404,14 @@ def etapa(f: Fluxo, n, a):
         correcao(f, n, "A etapa 2 não altera a extração: devolva só criterios_aceite, escopo, cobertura_roteiro e "
                        "pendencias (as novas), sem a lista de requisitos.")
         return
+    if n == 3 and any(isinstance(d.get(k), list) for k in ("requisitos", "criterios_aceite", "escopo")):
+        correcao(f, n, "A revisão não corrige o levantamento: devolva só os apontamentos (a correção sugerida vai "
+                       "no campo sugestao de cada um), sem requisitos, critérios ou escopo.")
+        return
+    if n == 3 and len(d.get("apontamentos", [])) > 10:
+        correcao(f, n, f"A revisão tem {len(d['apontamentos'])} apontamentos; o limite é 10. Deixe os 10 mais "
+                       "importantes e escreva a linha Aviso: dizendo que há mais problemas.")
+        return
     (f.p / "rascunhos").mkdir(exist_ok=True)
     rasc = f.p / "rascunhos" / arquivo
     rasc.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -392,6 +435,7 @@ def etapa(f: Fluxo, n, a):
         return
     shutil.move(str(resolvido), str(f.p / arquivo))
     print(f"Etapa {n} ({nome}) OK.")
+    registrar_avisos(f, n, textos)
     if n == 1:
         mostrar_avisos(out)
     for depois in range(n + 1, 4):  # refez uma etapa: as seguintes foram feitas sobre a versão antiga
@@ -400,6 +444,7 @@ def etapa(f: Fluxo, n, a):
             substituidos = f.p / "rascunhos" / "substituidos"
             substituidos.mkdir(exist_ok=True)
             shutil.move(str(velho), str(substituidos / velho.name))
+            (f.p / f"avisos-etapa-{depois}.txt").unlink(missing_ok=True)
             print(f"    (a etapa {depois} anterior foi para rascunhos/substituidos: faça-a de novo)")
     if n < 3:
         for velho in SAIDAS_FINAIS:
@@ -441,6 +486,9 @@ def documento(f: Fluxo, a):
             print("    Com os termos reais (não compartilhe fora da empresa): levantamento-requisitos-nomes-reais.md"
                   + (" e .docx" if cod2 == 0 else ""))
     print("    Revise começando pelo Anexo E (revisão), o Anexo A e o falas-sem-citacao.md.")
+    avisos = sorted(f.p.glob("avisos-etapa-*.txt"))
+    if avisos:
+        print("    O Gemini deixou avisos (o que ele assumiu): " + ", ".join(x.name for x in avisos))
 
 
 def status(f: Fluxo, a):

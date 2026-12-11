@@ -202,7 +202,7 @@ def rodar_passo(p, args):
     saida = r.stdout + r.stderr
     # mostra só o resultado da conferência; as instruções de "próximo passo" quem dá é o demo.py
     for linha in saida.splitlines():
-        if linha.startswith((">>> PRÓXIMO", ">>> PRONTO", "!!!", ">>> PRIVACIDADE")):
+        if linha.startswith((">>> PRÓXIMO", ">>> PRONTO", "!!!", ">>> PRIVACIDADE", ">>> O GEMINI")):
             break
         if "passo.py" in linha or not linha.strip():
             continue
@@ -279,6 +279,14 @@ def processar(p, arquivos):
             print(VERMELHO(f"   ... e mais {len(problemas) - 8}"))
         print("\n   A mensagem de correção JÁ ESTÁ COPIADA: Ctrl+V na MESMA conversa do Gemini.")
         print("   " + ("Depois baixe o arquivo corrigido." if AO_VIVO else "Depois pegue a resposta nova e rode python demo.py."))
+        return
+    if ">>> O GEMINI NÃO ENTREGOU" in saida:
+        print(AMARELO(NEGRITO("[!!] O Gemini não entregou os dados desta etapa. Ele respondeu:")))
+        for l in saida.splitlines():
+            if l.startswith("    | "):
+                print(AMARELO(l))
+        print("\n   Leia e decida: se faltou arquivo, anexe na MESMA conversa; se ele perguntou, responda;")
+        print("   se recusou um pedido fora do escopo, use o pedido padrão da etapa. Nada foi copiado.")
         return
     if cod != 0:
         raise Parar("O passo.py falhou (veja a mensagem acima).")

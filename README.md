@@ -124,7 +124,7 @@ exportar_docx.py            Markdown -> Word
 demo.py, sistema.py         modo ao vivo (Windows e Linux)
 gemini/                     habilidades, passo.py e guia de uso
 demo/                       reunião de exemplo, arquivos de privacidade e respostas gravadas
-testes/                     reuniões de teste com gabarito
+testes/                     reuniões de teste com gabarito; habilidades/: casos de teste das skills (categorias da Microsoft)
 ```
 
 Transcrições e execuções (`execucao*/`, `execucoes/`, incluindo as pastas `privado/`) ficam fora do repositório, pelo

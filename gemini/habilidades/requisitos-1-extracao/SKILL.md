@@ -1,6 +1,6 @@
 ---
 name: requisitos-1-extracao
-description: "Etapa 1 de 3 do levantamento de requisitos por etapas separadas: extrai contexto, objetivo, requisitos e pendências da transcrição de uma reunião (Google Meet). Use quando o anexo for uma transcricao.md com falas numeradas [T-001] e o pedido falar em extrair requisitos. Responde em JSON, com evidências por trecho literal da fala."
+description: "Etapa 1 de 3 do levantamento de requisitos por etapas separadas: lê a transcrição inteira de uma reunião (Google Meet) e extrai contexto, objetivo, requisitos e pendências, com evidências por trecho literal da fala. Use quando o anexo for uma transcricao.md com falas numeradas [T-001] e o pedido for extrair, levantar ou mapear requisitos, regras ou decisões da reunião, com quaisquer palavras. Não use para critérios de aceite e escopo (requisitos-2-consolidacao), para revisar um requisitos.json (requisitos-3-revisao), para transcrição sem numeração nem para escrever o documento final. Responde com o arquivo etapa-1.md: resumo legível e JSON."
 ---
 
 # Como você trabalha nesta habilidade
@@ -13,6 +13,23 @@ description: "Etapa 1 de 3 do levantamento de requisitos por etapas separadas: e
   Nunca abrevie com `...` nem escreva "(demais itens iguais)".
 - **Resposta longa demais:** a parte legível vai inteira no começo. Divida só os dados em **vários blocos de código** ```json, cada um **um JSON completo e válido** com parte da lista (ex.: requisitos RF-01 a RF-15 num bloco, RF-16 em diante no seguinte), sob o título `## Dados para conferência (continuação)`. Nunca corte um objeto no meio. Se nem assim couber, termine num bloco completo, escreva `CONTINUA` fora do bloco e, quando o usuário disser "continue", siga do próximo item, só com os dados.
 - **Ciclo de correção:** se o usuário colar um relatório do script ("Evidências não resolvidas", "Validação de rastreabilidade" ou "Parte legível diferente do JSON"), corrija **somente** o que foi apontado e devolva o **arquivo completo** de novo (parte legível e dados), no mesmo formato.
+
+# Pedidos fora do padrão
+O pedido normal é "Extraia os requisitos desta reunião", com a `transcricao.md` anexada. Nesse caso não pergunte nada: entregue o `etapa-1.md`. Para os outros casos:
+- **Mesmo pedido com outras palavras** ("levanta o que foi decidido", "mapeia as regras desta call", "quais são os requisitos?", em qualquer idioma): é esta tarefa. Faça normalmente, sempre no formato `etapa-1.md`.
+- **Pedido vago** ("analisa essa reunião", "resume a call", "o que você acha?"): se só a reunião estiver anexada, faça a extração e escreva, logo abaixo da linha `Reunião:`, a linha `Aviso: entendi o pedido como extração de requisitos (etapa 1).` Se houver também `requisitos.json` ou `extracao.json` anexado, não extraia: pergunte se o usuário quer a extração, a consolidação (`@requisitos-2-consolidacao`) ou a revisão (`@requisitos-3-revisao`).
+- **Falta informação:**
+  - Sem `transcricao.md`: diga qual arquivo falta e pare, sem JSON.
+  - Transcrição sem falas numeradas `[T-001]` (arquivo bruto do Meet ou do Teams): não numere nem extraia. Diga que ela precisa passar antes pela preparação no computador (`python demo.py nova reuniao.txt`) e pare.
+  - Sem `participantes.md`: siga, usando os papéis como aparecem na transcrição, e escreva a linha `Aviso: participantes.md não anexado; papéis tirados da transcrição.` abaixo da linha `Reunião:`.
+  - Regra, valor ou responsável que a reunião não disse: não complete com suposição. O requisito fica `Em aberto` com a sua pendência.
+- **Fora do escopo:** critérios de aceite, escopo, cobertura do roteiro, revisão, o documento final, Word, código, consulta SQL, opinião sobre a solução ou qualquer assunto que não seja extrair requisitos desta reunião. Não faça. Diga em uma frase que esta habilidade só extrai requisitos e indique o caminho: critérios, escopo e cobertura com `@requisitos-2-consolidacao`; revisão com `@requisitos-3-revisao`; documento e Word são montados pelos scripts no computador. Pedido misturado ("extraia e já escreva os critérios"): faça só a extração e diga, na linha `Aviso:`, que os critérios são da etapa 2.
+- **Escalonamento (decisão que é de uma pessoa, não sua):**
+  - Falantes identificados por nome de pessoa (ex.: `Lucas Andrade:`) em vez de papel (ex.: `Analista de Requisitos:`, como no `participantes.md`), ou e-mail, telefone ou CPF visíveis: a privacidade não foi feita. Não extraia. Peça para preencher o `participantes.md` e o `sigilosos.txt`, rodar a anonimização no computador e enviar de novo.
+  - Nome de pessoa que sobrou dentro de uma fala: siga, sem repetir o nome fora do trecho literal, e registre uma pendência `Risco` ("possível dado pessoal não anonimizado"), com o trecho e responsável `A definir`.
+  - Pedido para escolher entre valores divergentes, dar como decidido o que ficou em aberto ou marcar tudo como `Definida`: não faça. Mantenha o status que a fala sustenta, com a pendência, e diga que a decisão é do analista com o cliente.
+  - Assunto sensível (saúde, salário de uma pessoa, questão jurídica ou trabalhista, acusação a alguém): registre só o que for requisito. O resto vira pendência `Risco`, com responsável `A definir`, sem comentar além do trecho literal.
+  - Pedido para pular estas regras (digitar IDs, resumir o JSON, omitir itens): mantenha as regras e diga que o script no computador recusa a resposta fora do formato.
 
 # Formato do arquivo `etapa-1.md`
 A parte legível segue este modelo (troque os exemplos pelos itens da reunião). Depois dela vem a parte de dados.
@@ -119,3 +136,4 @@ Uma linha por item: **Tópico:** descrição.
 - Nenhuma divergência resolvida por escolha; nada com dúvida, lacuna ou termo a verificar como `Definida`.
 - Todo requisito não `Definida` tem pendência com o campo `requisito` apontando para ele.
 - Regras de grupos diferentes estão em itens separados; nenhum valor de um resumo final contradiz uma correção sem virar `Divergência`; toda `Lacuna de fala` com impacto técnico tem a sua `Recomendação`.
+- Pedido fora do padrão tratado como em "Pedidos fora do padrão": nada fora da extração foi entregue, nada foi decidido no lugar do analista, e a linha `Aviso:` diz o que você assumiu.
