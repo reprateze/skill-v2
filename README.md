@@ -40,24 +40,29 @@ Por que cada etapa é assim:
   vai para o Anexo E e o analista decide. É opcional porque custa uma segunda leitura da reunião.
 - **O documento sai de script.** O que está no documento é exatamente o que passou na conferência.
 - **Trecho literal, nunca ID digitado.** O modelo copia um trecho curto da fala (`{"trecho": "..."}`) e o
-  `resolver_evidencias.py` acha a fala e põe `[T-034] [00:05:00]`. Trecho que não existe não passa.
+  o resolvedor acha a fala e põe `[T-034] [00:05:00]`. Trecho que não existe não passa.
 
 O limite dos scripts: eles conferem que cada citação existe e aponta para a fala certa, não que a interpretação está certa.
 Por isso existem a revisão independente e a revisão do analista.
 
-## Os scripts
+## O código
 
-| Script | O que faz |
+O código é um pacote Python, `requisitos/`, dividido pelo momento do fluxo em que cada parte trabalha:
+
+| Pasta / módulo | O que faz |
 |---|---|
-| `preparar_transcricao.py` | Lê o Meet (TXT ou DOCX), Teams (VTT/DOCX) ou texto; numera as falas; tira o ruído certo e registra em `limpeza.md` |
-| `anonimizar.py` | Privacidade antes de qualquer envio; no fim devolve os termos reais numa cópia do documento (`--restaurar`) |
-| `resolver_evidencias.py` | Troca cada trecho citado pelo ID e horário da fala |
-| `validar_rastreabilidade.py` | Confere IDs, horários, citações, listas fechadas e a coerência do JSON |
-| `buscar_pontos_chave.py` | Monta o recorte-chave da etapa 2 e o `falas-sem-citacao.md` (falas importantes que nenhum item citou) |
-| `gerar_documento.py` | Monta o documento padrão a partir do JSON (com o Anexo E quando a revisão rodou) |
-| `exportar_docx.py` | Markdown para Word (LibreOffice ou, no Windows, o próprio Word) |
-| `gemini/passo.py` | Chama os scripts na ordem certa depois de cada etapa e prepara os anexos da etapa seguinte |
-| `demo.py` | Modo ao vivo: acompanha a pasta de downloads, copia os pedidos e confere cada resposta |
+| `preparacao/` | Antes da IA. `leitura`: lê o Meet (TXT ou DOCX), o Teams (VTT/DOCX) ou texto. `falas`: junta e numera as falas. `ruido`: decide o que é ruído certo. `transcricao`: grava a transcrição numerada e o `limpeza.md`. `anonimizacao`: troca nomes e termos sigilosos antes de qualquer envio e, no fim, devolve os termos reais numa cópia do documento (`--restaurar`) |
+| `conferencia/` | Depois da IA. `respostas`: lê a resposta do Gemini (em pedaços, cortada ou sem as cercas). `resolvedor`: troca cada trecho citado pelo ID e horário da fala. `validador/`: confere IDs, horários, citações, listas fechadas e a coerência do JSON. `pontos_chave`: falas importantes que nenhum item citou |
+| `documento/` | Sem IA. `gerador`: monta o documento padrão a partir do JSON conferido. `word`: Markdown para Word (LibreOffice ou, no Windows, o próprio Word) |
+| `fluxo.py` | Chama os módulos na ordem certa depois de cada resposta e prepara os anexos do passo seguinte (`python -m requisitos`) |
+| `ao_vivo.py` | Modo ao vivo: acompanha a pasta de downloads, copia os pedidos e confere cada resposta (`python demo.py`) |
+| `plataforma.py` | O que muda entre Windows e Linux: área de transferência, abrir arquivo, pasta de downloads |
+
+Regras da organização:
+- **Cada módulo faz uma coisa.** Os de `preparacao/`, `conferencia/` e `documento/` não sabem que o Gemini existe: recebem
+  arquivos e devolvem arquivos. Quem conhece as etapas é o `fluxo.py`; quem conhece a tela e os downloads é o `ao_vivo.py`.
+- **Cada módulo roda sozinho**, para testar ou usar fora do fluxo: `python -m requisitos.conferencia.validador --help`.
+- **Sem dependências externas**: só a biblioteca padrão do Python 3.8+, para rodar em qualquer computador da empresa.
 
 ## Como usar
 
@@ -84,13 +89,13 @@ No Windows, use `py -3` no lugar de `python`, no PowerShell, dentro da pasta do 
 ### Linha de comando
 
 ```bash
-python gemini/passo.py 0 reuniao.txt --nome "Nome da reunião" --pasta execucoes/minha-reuniao
+python -m requisitos 0 reuniao.txt --nome "Nome da reunião" --pasta execucoes/minha-reuniao
 # preencher participantes.md e sigilosos.txt
-python gemini/passo.py anonimizar --pasta execucoes/minha-reuniao
-python gemini/passo.py 1 resposta-etapa-1.txt --pasta execucoes/minha-reuniao
-python gemini/passo.py 2 resposta-etapa-2.txt --pasta execucoes/minha-reuniao   # gera o documento
-python gemini/passo.py revisao --pasta execucoes/minha-reuniao                  # opcional
-python gemini/passo.py 3 resposta-etapa-3.txt --pasta execucoes/minha-reuniao   # documento com o Anexo E
+python -m requisitos anonimizar --pasta execucoes/minha-reuniao
+python -m requisitos 1 resposta-etapa-1.txt --pasta execucoes/minha-reuniao
+python -m requisitos 2 resposta-etapa-2.txt --pasta execucoes/minha-reuniao   # gera o documento
+python -m requisitos revisao --pasta execucoes/minha-reuniao                  # opcional
+python -m requisitos 3 resposta-etapa-3.txt --pasta execucoes/minha-reuniao   # documento com o Anexo E
 ```
 
 ## O documento
@@ -116,15 +121,15 @@ nomes reais.
 ## Estrutura
 
 ```
-preparar_transcricao.py     preparação (numeração e limpeza)
-anonimizar.py               privacidade (e devolução dos termos reais no fim)
-resolver_evidencias.py      trecho citado -> [T-XXX] [horário]
-validar_rastreabilidade.py  conferência
-buscar_pontos_chave.py      recorte-chave e falas importantes sem citação
-gerar_documento.py          JSON -> documento padrão
-exportar_docx.py            Markdown -> Word
-demo.py, sistema.py         modo ao vivo (Windows e Linux)
-gemini/                     habilidades, passo.py e guia de uso
+demo.py                     atalho do modo ao vivo (python demo.py exemplo)
+requisitos/                 o código (pacote Python)
+  preparacao/               leitura, falas, ruido, transcricao, anonimizacao
+  conferencia/              respostas, resolvedor, validador/, pontos_chave
+  documento/                gerador, word
+  fluxo.py                  o fluxo passo a passo (python -m requisitos)
+  ao_vivo.py                modo ao vivo
+  plataforma.py             Windows e Linux
+gemini/                     habilidades e guia de uso
 demo/                       reunião de exemplo, arquivos de privacidade e respostas gravadas
 testes/                     reuniões de teste com gabarito
 ```

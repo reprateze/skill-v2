@@ -22,11 +22,11 @@ pasta dos anexos e confere cada arquivo baixado. Na mão, os passos são estes:
 
 | Passo | Onde | O que fazer |
 |---|---|---|
-| Preparação | terminal | `python gemini/passo.py 0 reuniao.txt --nome "Nome da reunião"` (se tiver roteiro, salve como `execucao-gemini/roteiro.md` antes) |
-| Privacidade | você | Preencha `participantes.md` (papel de cada pessoa) e `sigilosos.txt`; depois `python gemini/passo.py anonimizar` |
-| Etapa 1 | Gemini, conversa nova | Anexe os arquivos de `enviar/` e peça: `@requisitos-1-extracao Extraia os requisitos desta reunião: contexto, objetivo, requisitos e pendências.` Depois: `python gemini/passo.py 1 resposta.txt` |
-| Etapa 2 | Gemini, conversa nova | Anexe os arquivos de `enviar/` (agora `extracao.json` e `recorte-chave.md`) e peça: `@requisitos-2-consolidacao Consolide a extração anexada: critérios de aceite, escopo, cobertura do roteiro e falas importantes que ficaram de fora.` Depois: `python gemini/passo.py 2 resposta.txt` (gera o documento) |
-| Etapa 3 (opcional) | Gemini, conversa nova | `python gemini/passo.py revisao`, anexe os arquivos de `enviar/` e peça: `@requisitos-3-revisao Revise o levantamento anexado contra a transcrição e aponte os problemas.` Depois: `python gemini/passo.py 3 resposta.txt` |
+| Preparação | terminal | `python -m requisitos 0 reuniao.txt --nome "Nome da reunião"` (se tiver roteiro, salve como `execucao-gemini/roteiro.md` antes) |
+| Privacidade | você | Preencha `participantes.md` (papel de cada pessoa) e `sigilosos.txt`; depois `python -m requisitos anonimizar` |
+| Etapa 1 | Gemini, conversa nova | Anexe os arquivos de `enviar/` e peça: `@requisitos-1-extracao Extraia os requisitos desta reunião: contexto, objetivo, requisitos e pendências.` Depois: `python -m requisitos 1 resposta.txt` |
+| Etapa 2 | Gemini, conversa nova | Anexe os arquivos de `enviar/` (agora `extracao.json` e `recorte-chave.md`) e peça: `@requisitos-2-consolidacao Consolide a extração anexada: critérios de aceite, escopo, cobertura do roteiro e falas importantes que ficaram de fora.` Depois: `python -m requisitos 2 resposta.txt` (gera o documento) |
+| Etapa 3 (opcional) | Gemini, conversa nova | `python -m requisitos revisao`, anexe os arquivos de `enviar/` e peça: `@requisitos-3-revisao Revise o levantamento anexado contra a transcrição e aponte os problemas.` Depois: `python -m requisitos 3 resposta.txt` |
 
 Dicas que vieram dos testes:
 
@@ -36,7 +36,7 @@ Dicas que vieram dos testes:
 
 ## Quando der erro
 
-O `passo.py` grava `correcao.txt` e já copia o texto. Cole na **mesma conversa** daquela etapa, pegue a nova resposta e
+O fluxo grava `correcao.txt` e já copia o texto. Cole na **mesma conversa** daquela etapa, pegue a nova resposta e
 rode o mesmo comando de novo. Esse ciclo é normal: é a conferência fazendo o papel de trava.
 
 Refazer uma etapa invalida as seguintes: elas vão para `rascunhos/substituidos` e precisam ser feitas de novo.
@@ -45,6 +45,6 @@ Refazer uma etapa invalida as seguintes: elas vão para `rascunhos/substituidos`
 
 As habilidades pedem que o Gemini divida uma resposta longa em vários blocos de código, cada um um JSON completo. O script
 junta sozinho. Se ainda assim ele escrever `CONTINUA`, diga "continue" e passe todos os pedaços:
-`python gemini/passo.py 1 r1.txt r2.txt`.
+`python -m requisitos 1 r1.txt r2.txt`.
 
-`python gemini/passo.py status` mostra em que passo você está.
+`python -m requisitos status` mostra em que passo você está.
